@@ -2,7 +2,7 @@
 
 Decisions that apply only to slopgfx. Numbers are shared with every other decision
 file; the rules and the index of all decisions are in
-[docs/DECISIONS.md](../DECISIONS.md).
+[docs/DECISIONS.md](https://github.com/Slopinux/slopinux/blob/main/docs/DECISIONS.md).
 
 ---
 
@@ -625,7 +625,7 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 ## slopgfx-001 — The program itself has a host test, and the boot test draws nothing
 
 - **Date:** 2026-12-23 · **Status:** the owner approved the step
-  ([DECENTRALIZATION.md](../DECENTRALIZATION.md), phase 4); the details are proposed for review.
+  ([DECENTRALIZATION.md](https://github.com/Slopinux/slopinux/blob/main/docs/DECENTRALIZATION.md), phase 4); the details are proposed for review.
 - **Problem:** in its own repository slopgfx has no screen. The suites that show it on one boot
   images of other components and stay in `Slopinux/slopinux`, and the SDK's test image has no
   graphics driver. The host suites link slopgfx's functions into test programs, so nothing there
