@@ -76,7 +76,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   Check that pre-HELLO presses are discarded and the six benchmark layers
   preserve both clients and the full-size wallpaper.
   These tests do not exercise a display device or measure frame times.
-- `make run-test-gfx` (part of `run-tests`, 360 s limit) — boots `gfx-initramfs` through its real
+- `make run-test-gfx` (in Slopinux/slopinux, part of `run-tests` there, 360 s limit) — boots `gfx-initramfs` through its real
   target `make run-gfx` with `QEMU_DISPLAY=none` and QMP
   (`scripts/tests/gfx-test.py`). The image loads the booting kernel's `bochs.ko` from
   the D-071 module set; the test checks `/dev/fb0` and `/dev/dri/card0`, runs
@@ -210,7 +210,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   Other sessions test Esc, renderer death (status 137), Ctrl-Z and F2
   followed by a switch back from tty2. Each must return to text
   before poweroff. No window is needed.
-- `make run-test-vga` (part of `run-tests`) — the display workstream's dual-console
+- `make run-test-vga` (in Slopinux/slopinux, part of `run-tests` there) — the display workstream's dual-console
   image (`config/slop/services-vga-login`: a getty on `ttyS0` and one on `tty1`),
   started through its real target `make run-vga-login` with `QEMU_DISPLAY=none`, a QMP
   socket and `console=tty0` in addition to the serial console
@@ -221,7 +221,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   through `/dev/vcs1`, powers off on serial and requires QEMU exit 0 with no kernel
   panic. It needs no window. The first KVM run on 2026-12-10 took 13.37 s and the TCG
   run 21.81 s against the 240 s deadline, both passing 11 checks (D-123, D-124).
-- `make run-test-vga-shell` (part of `run-tests`) — the `make run-vga` image
+- `make run-test-vga-shell` (in Slopinux/slopinux, part of `run-tests` there) — the `make run-vga` image
   (`config/slop/services-vga`: slopsh pinned to `tty1`, no serial shell), started
   through `make run-vga` with `QEMU_DISPLAY=none` and a QMP socket by the same script
   (`RUN_TARGET=run-vga`). Commands are typed on `tty1` with QMP `send-key` and redirect
@@ -236,21 +236,29 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   no graphics driver, so **nothing is drawn there**. If the kernel has one built in, `slopgfx
   info` must find the screen, and then the test removes the device files. It checks that every
   command, the desktop and the login say what is missing and fail, that the text console keeps its
-  mode, and that `slopui` is refused outside a desktop. `make run-tests` runs it in slopgfx's own
-  repository, and `make run-test-sdk` in `Slopinux/slopinux` does the same.
+  mode, and that `slopui` is refused outside a desktop. `make run-tests` runs it, and
+  `make run-test-sdk` in `Slopinux/slopinux` does the same with the copy there.
 
-## In slopgfx's own repository
+## What runs here
 
 `make check` runs `slopgfx-test-run`, `slopgfx-test-ubsan-run`, `slopgfx-program-test`, GCC's
 analyzer for every C source, a second build of `slopgfx` and `slopgfx-ubsan`, and the check that
 `slopgfx-ubsan` has traps and links the UBSan library. `make run-tests` boots `boot.sl`. The
-optional `gfx-wayland-test` and `gfx-x11-test` are there too. No test there shows slopgfx on a
-screen: that is `run-test-gfx`.
+optional `gfx-wayland-test` and `gfx-x11-test` are here too. No test here shows slopgfx on a
+screen: that is `run-test-gfx`, in Slopinux/slopinux.
 
 ## Suites that stay in Slopinux/slopinux
 
-They boot whole images with other components. After the move they run with the pinned `slopgfx`
-package.
+They boot whole images with other components. Until the images there take the published `slopgfx` package,
+they build the copy of these files in that repository, which nobody edits any more. **So no test there sees
+a change that is made here, and none here shows it on a screen.** Run this before the release of a changed
+program, with `SLOPINUX` as a clean checkout of Slopinux/slopinux. Tried on 2026-12-27: it passed, and
+failed when `slopgfx info` printed another text:
+
+```sh
+cp -r slopgfx tests "$SLOPINUX"
+make -C "$SLOPINUX" run-test-gfx
+```
 
 | Suite | Needs |
 |---|---|

@@ -36,7 +36,8 @@ Only verified facts, current state only: replace outdated text, do not add a log
 
 ## Next tasks
 
-1. Move to its own repository ([the steps](https://github.com/Slopinux/slopinux/blob/main/docs/DECENTRALIZATION.md#moving-a-component), D-249).
-   The files are ready; the first release there is 0.1.1, because 0.1.0 was made here.
+1. 0.1.1 of 2026-12-27 is the first release from this repository, and it is in `dev`. Next, in
+   Slopinux/slopinux: use the published package and remove the copy of these files
+   ([the steps](https://github.com/Slopinux/slopinux/blob/main/docs/DECENTRALIZATION.md#moving-a-component), D-249).
 2. Settings (owner sequence; D-123 to D-128 and D-173 to D-218 cover what exists).
    A killed `slopgfx` process can leave the VT in graphics mode.
