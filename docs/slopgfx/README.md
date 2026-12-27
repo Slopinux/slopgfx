@@ -557,7 +557,7 @@ instead of overflowing; drawing clips every glyph pixel through `gfx_fill_rect`.
 
 slopgfx never reads `/etc/shadow` and does not decide who may log in. As root it starts
 `/bin/login-verify`, a program of the package `slopuser`, and uses its answer (D-239).
-[slopuser's reference](../slopuser/README.md#login-verify) defines this interface. What slopgfx
+[slopuser's reference](https://github.com/Slopinux/slopinux/blob/main/docs/slopuser/README.md#login-verify) defines this interface. What slopgfx
 (`login.c`) relies on:
 
 - **Start:** exactly this path, no arguments, an empty environment. Descriptor 0 is the
@@ -575,7 +575,7 @@ many. `tests/slopgfx/login.py` checks this with stand-in programs, and `make run
 
 Do not change this side alone: an older or newer `login-verify` would then refuse every
 login. The interface belongs to `Slopinux/slopinux`, and
-[its rules for a change](../slopuser/README.md#changing-the-interface) apply here too.
+[its rules for a change](https://github.com/Slopinux/slopinux/blob/main/docs/slopuser/README.md#changing-the-interface) apply here too.
 
 ## Tests
 
