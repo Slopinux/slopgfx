@@ -105,7 +105,12 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   `/proc/PID/stat` for the shell and both clients. Each client must have a
   different session ID from the shell and `tty_nr` zero. The test checks title
   bars and cursor in a QMP screenshot, drives PS/2 press/drag/release on both windows, checks stacking
-  and exposed pixels. G5a checks both client buffers, Alt-Tab focus and Enter,
+  and exposed pixels. QEMU queues only four mouse packets for the guest. When the queue
+  is full, a click can be lost and a move is delivered with a later event (#477). So
+  after each move the test waits until the pointer is drawn at its new place, and in the
+  greeter, which has no pointer, until the serial shell answers. When a screen never shows
+  the expected pixels, that check's last screenshot is kept as `logs/gfx-failed-*.ppm`, which CI
+  uploads. G5a checks both client buffers, Alt-Tab focus and Enter,
   stops one counter, clicks the other, kills the stopped client, checks the
   surviving counter and closes it with X. G5b also closes a running and a
   stopped client with Alt-F4, checking focus and Enter on the survivor.
@@ -227,11 +232,12 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   shell; it powers off from `tty1`. Without `tty = tty1` in the unit (the old
   `/dev/tty0` behaviour) three of its checks fail. 8 checks, 44.18 s under KVM against
   the 180 s deadline on 2026-12-10 (D-124).
-- `tests/slopgfx/boot.sl`, as root in a booted Slopinux in QEMU (D-240) — the SDK's test image has no
-  graphics driver, so **nothing is drawn there**. It checks that every command, the desktop and the
-  login say what is missing and fail, that the text console keeps its mode, and that `slopui`
-  is refused outside a desktop. `make run-tests` runs it in slopgfx's own repository, and
-  `make run-test-sdk` in `Slopinux/slopinux` does the same.
+- `tests/slopgfx/boot.sl`, as root in a booted Slopinux in QEMU (D-240) — the SDK's test image has
+  no graphics driver, so **nothing is drawn there**. If the kernel has one built in, `slopgfx
+  info` must find the screen, and then the test removes the device files. It checks that every
+  command, the desktop and the login say what is missing and fail, that the text console keeps its
+  mode, and that `slopui` is refused outside a desktop. `make run-tests` runs it in slopgfx's own
+  repository, and `make run-test-sdk` in `Slopinux/slopinux` does the same.
 
 ## In slopgfx's own repository
 
