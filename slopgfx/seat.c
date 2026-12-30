@@ -339,6 +339,8 @@ static int renderer(int parent, int lifetime, int devices, const struct session 
         errno = EOPNOTSUPP;
         return 1;
     }
+    in.size[0] = s.width;
+    in.size[1] = s.height;
     struct plane p = {fb.map, fb.map_length/4, s.width, s.height, s.stride/4};
     struct kms kms = {.fd = -1};
     if (session->kms && kms_open(&kms, p.width, p.height)) {
@@ -548,7 +550,7 @@ failed:
                     stderr);
         return 1;
     }
-    (void)fputs("slopgfx: desktop requires free active tty1, keyboard, mouse and XRGB fb0 (640x480 to 4096x2160)\n",
+    (void)fputs("slopgfx: desktop requires free active tty1, keyboard, mouse or tablet and XRGB fb0 (640x480 to 4096x2160)\n",
                 stderr);
     return 1;
 }

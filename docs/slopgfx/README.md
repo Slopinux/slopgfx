@@ -122,11 +122,13 @@ Six live windows fit in a session, including hidden ones. Close one to free
 its number. Reusing the number starts a new process without the old script
 permission. At narrow widths the taskbar shows only the window numbers.
 
-`desktop` needs root, an active, free tty1 in text mode, an evdev keyboard
-and mouse, and XRGB8888 fb0 from 640x480 to 4096x2160. All keyboards and mice work
+`desktop` needs root, an active, free tty1 in text mode, an evdev keyboard,
+a mouse or tablet, and XRGB8888 fb0 from 640x480 to 4096x2160. All keyboards, mice and tablets work
 together, up to 16 in all, also those that are plugged in later. The desktop goes on when
 one is pulled out, and releases the keys that were held on it. A 17th device is not used,
-and the desktop says so on stderr. What is typed on it goes nowhere. Drag with the left
+and the desktop says so on stderr. What is typed on it goes nowhere.
+A tablet, such as QEMU's `usb-tablet`, puts the pointer at its own place on the whole screen.
+Its pen pressure is not used. A touchpad works only if the kernel shows it as a mouse. Drag with the left
 button on the title bar to move. Drag the white lower-right corner to
 resize between 360×220 and the space available down and right. The old
 frame stays visible until the client redraws. Click the square beside X

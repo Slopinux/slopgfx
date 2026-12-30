@@ -1,4 +1,4 @@
-/* Keyboards and mice, also those that are plugged in later. The supervisor opens and grabs
+/* Keyboards, mice and tablets, also those that are plugged in later. The supervisor opens and grabs
  * them; the grab belongs to the open descriptor, so it ends with the renderer that got it. */
 #include <dirent.h>
 #include <errno.h>
@@ -49,8 +49,24 @@ int input_appeared(int watch)
     }
 }
 
-static unsigned device_kinds(int fd)
+/* The range of both axes, if the device has a position on them. */
+static int device_range(int fd, int range[2][3])
 {
+    for (unsigned axis = 0; axis < 2; axis++) {
+        int info[6]; /* value, minimum, maximum, fuzz, flat, resolution */
+        if (ioctl(fd, 0x80184540UL + axis, info) < 0 || info[1] >= info[2] ||
+            (int64_t)info[2]-info[1] > INT32_MAX) /* EVIOCGABS */
+            return -1;
+        range[axis][0] = info[1];
+        range[axis][1] = info[2];
+        range[axis][2] = info[0];
+    }
+    return 0;
+}
+
+static unsigned device_kinds(int fd, int range[2][3])
+{
+    memset(range, 0, 2*sizeof range[0]);
     unsigned char keys[64] = {0}, axes[4] = {0};
     unsigned kinds = 0;
     if (ioctl(fd, 0x80404521UL, keys) < 0) /* EVIOCGBIT(EV_KEY,64) */
@@ -61,8 +77,14 @@ static unsigned device_kinds(int fd)
         typing |= keys[i];
     if (typing)
         kinds |= INPUT_KEYS;
-    /* EVIOCGBIT(EV_REL,4) */
-    if ((keys[272/8] & 1) && ioctl(fd, 0x80044522UL, axes) >= 0 && (axes[0] & 3) == 3)
+    if (!(keys[272/8] & 1))
+        return kinds;
+    /* EVIOCGBIT(EV_REL,4). A tablet has EV_ABS axes. So has a touchpad, which says that it
+     * feels a finger (code 325): a position there is not one on the screen. */
+    if (ioctl(fd, 0x80044522UL, axes) >= 0 && (axes[0] & 3) == 3)
+        kinds |= INPUT_POINTER;
+    else if (ioctl(fd, 0x80044523UL, axes) >= 0 && (axes[0] & 3) == 3 &&
+             !(keys[325/8] & (1 << 325%8)) && !device_range(fd, range))
         kinds |= INPUT_POINTER;
     return kinds;
 }
@@ -99,7 +121,8 @@ void input_scan(int channel, unsigned kinds)
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
         if (fd < 0)
             continue;
-        if ((device_kinds(fd) & kinds) && !ioctl_int(fd, EVIOCGRAB, 1) && pass(channel, fd))
+        int range[2][3];
+        if ((device_kinds(fd, range) & kinds) && !ioctl_int(fd, EVIOCGRAB, 1) && pass(channel, fd))
             (void)fprintf(stderr, "slopgfx: %s: %s\n", path, strerror(errno));
         (void)close(fd);
     }
@@ -129,11 +152,17 @@ unsigned input_kinds(const struct input *in)
     return kinds;
 }
 
-int input_add(struct input *in, int fd, unsigned kinds)
+int input_add(struct input *in, int fd, unsigned kinds, int range[2][3])
 {
     for (unsigned i = 0; i < INPUTS; i++)
         if (in->devices[i].fd < 0) {
-            in->devices[i] = (struct input_device){.fd = fd, .kinds = kinds};
+            struct input_device *d = &in->devices[i];
+            *d = (struct input_device){.fd = fd, .kinds = kinds};
+            for (unsigned axis = 0; range && axis < 2; axis++) {
+                d->low[axis] = range[axis][0];
+                d->span[axis] = range[axis][1]-range[axis][0];
+                d->at[axis] = range[axis][2];
+            }
             return 0;
         }
     /* It stays open, so it stays grabbed: nothing typed on it reaches the console. */
@@ -166,7 +195,9 @@ static int receive(struct input *in)
     } else if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_RIGHTS &&
                header->cmsg_len == CMSG_LEN(sizeof fd)) {
         memcpy(&fd, CMSG_DATA(header), sizeof fd);
-        (void)input_add(in, fd, device_kinds(fd));
+        int range[2][3];
+        unsigned kinds = device_kinds(fd, range);
+        (void)input_add(in, fd, kinds, range);
     }
     return 1;
 }
@@ -185,7 +216,7 @@ int input_open(struct input *in, unsigned kinds, int parent, int ms)
         int64_t now = milliseconds(), end = start + (in->scans ? ms : 5000);
         if (now < start || now >= end) {
             (void)fprintf(stderr, "slopgfx: no compatible %s found\n",
-                          missing & INPUT_KEYS ? "keyboard" : "mouse");
+                          missing & INPUT_KEYS ? "keyboard" : "mouse or tablet");
             errno = ENODEV;
             return -1;
         }
@@ -267,6 +298,15 @@ static unsigned translate(struct input *in, struct input_device *d, struct event
             return 0;
         *out = (struct input_event){1, e.code, e.value, modifiers(in)};
         return 1;
+    } else if (e.type == 3 && e.code < 2 && d->span[e.code] > 0) {
+        /* The kernel sends only the axis that has changed. The pointer goes to both. */
+        d->at[e.code] = e.value;
+        for (unsigned short axis = 0; axis < 2; axis++) {
+            int64_t last = in->size[axis]-1, span = d->span[axis];
+            int64_t at = (((int64_t)d->at[axis] - d->low[axis]) * last + span/2) / span;
+            out[axis] = (struct input_event){3, axis, at < 0 ? 0 : (int)(at < last ? at : last), 0};
+        }
+        return 2;
     } else if (!(d->kinds & INPUT_POINTER) || e.type > 2) {
         return 0;
     }

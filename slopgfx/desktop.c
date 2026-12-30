@@ -457,6 +457,10 @@ void desktop_mouse(struct desktop *d, unsigned type, unsigned code, int value)
             d->dx = clamp((long)d->dx + value, -4096, 4096);
         if (type == 2 && code == 1)
             d->dy = clamp((long)d->dy + value, -4096, 4096);
+        if (type == 3 && code == 0) /* A tablet gives the place, not the way to it. */
+            d->dx = clamp((long)value - d->x, -4096, 4096);
+        if (type == 3 && code == 1)
+            d->dy = clamp((long)value - d->y, -4096, 4096);
         if (type == 1 && code == 272 && (value == 0 || value == 1))
             d->button = value;
     }

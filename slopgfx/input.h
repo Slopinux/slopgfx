@@ -5,7 +5,7 @@
 
 #include "greeter.h"
 
-/* All keyboards and mice of the session. The supervisor, which is root, opens and grabs
+/* All keyboards, mice and tablets of the session. The supervisor, which is root, opens and grabs
  * them and passes each one to the renderer, which has no right to open a device. */
 enum { INPUTS = 16, INPUT_FDS = INPUTS+1, INPUT_BATCH = 32, INPUT_EVENTS = 2*INPUTS*INPUT_BATCH };
 enum { INPUT_KEYS = 1, INPUT_POINTER = 2 };
@@ -20,14 +20,15 @@ void input_scan(int channel, unsigned kinds);
 struct input_device {
     int fd;
     unsigned kinds, mods, button, dropped;
+    int low[2], span[2], at[2]; /* the axes of a tablet; the span of a mouse is 0 */
 };
 struct input {
     int channel;
-    unsigned scans, refused;
+    unsigned scans, refused, size[2]; /* of the screen */
     struct input_device devices[INPUTS];
 };
 /* A key press or repeat (type 1, code below 256) with the modifiers of all keyboards, or
- * an event for desktop_mouse. */
+ * an event for desktop_mouse, where a position (type 3) is in pixels. */
 struct input_event {
     unsigned short type, code;
     int value;
@@ -39,7 +40,8 @@ void input_init(struct input *in, int channel);
 int input_open(struct input *in, unsigned kinds, int parent, int ms);
 /* Ask the supervisor for devices that nobody has. */
 int input_rescan(struct input *in);
-int input_add(struct input *in, int fd, unsigned kinds);
+/* `range` is the lowest, highest and present position on each axis of a tablet, or NULL. */
+int input_add(struct input *in, int fd, unsigned kinds, int range[2][3]);
 unsigned input_kinds(const struct input *in);
 void input_fds(const struct input *in, struct pollfd fds[INPUT_FDS]);
 /* After poll: new devices, lost devices and events. Returns the number of events. */

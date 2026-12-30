@@ -666,6 +666,9 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 - **New devices:** the kernel announces them on a netlink socket (`KOBJECT_UEVENT`), after it has
   made the file in `/dev/input`. Nothing runs while nothing is plugged in. A device that is already grabbed is
   skipped, because the kernel refuses a second grab, so no list of names is needed.
+- **Tablets:** a device with a left button and a range on both `ABS` axes. Its range covers the whole
+  screen. A touchpad has such axes too, but a place on it is not one on the screen, so a device
+  that reports a finger (`BTN_TOOL_FINGER`) is not taken as a tablet.
 - **State:** each device has its own held modifiers, mouse button and dropped-report flag. Shift on
   one keyboard counts for all. When a device goes, what was held on it is released.
 - **Limit:** 16 devices. Another one stays open and grabbed but unused, so what is typed on it does

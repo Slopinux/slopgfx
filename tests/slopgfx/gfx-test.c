@@ -2224,7 +2224,7 @@ static void test_input(void)
     int ok = 1;
     for (unsigned i = 0; i < DEVICES; i++)
         ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
-              !input_add(&in, pair[i][0], i < MOUSE ? INPUT_KEYS : INPUT_POINTER);
+              !input_add(&in, pair[i][0], i < MOUSE ? INPUT_KEYS : INPUT_POINTER, NULL);
     check(ok && input_kinds(&in) == (INPUT_KEYS | INPUT_POINTER) && !take(&in),
           "two keyboards and two mice, all quiet");
     feed(pair[A][1], 1, 42, 1);
@@ -2263,9 +2263,28 @@ static void test_input(void)
     check(take(&in) == 2 && is(0, 0, 3, 0, 0) && is(1, 0, 0, 0, 0),
           "a dropped mouse report cancels a drag and nothing else");
 
+    int tablet[2];
+    int range[2][3] = {{0, 32767, 16384}, {-100, 100, 0}};
+    in.size[0] = 1280;
+    in.size[1] = 800;
+    check(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, tablet) &&
+          !input_add(&in, tablet[0], INPUT_POINTER, range), "a tablet joins the mouse");
+    feed(tablet[1], 3, 1, -100);
+    feed(tablet[1], 3, 24, 7);
+    feed(tablet[1], 0, 0, 0);
+    check(take(&in) == 3 && is(0, 3, 0, 640, 0) && is(1, 3, 1, 0, 0) && is(2, 0, 0, 0, 0),
+          "a tablet that moved on one axis gives its place on both");
+    feed(tablet[1], 3, 0, 32767);
+    feed(tablet[1], 3, 1, 200);
+    check(take(&in) == 4 && is(0, 3, 0, 1279, 0) && is(1, 3, 1, 0, 0) && is(2, 3, 0, 1279, 0) &&
+          is(3, 3, 1, 799, 0),
+          "a tablet's range covers the screen, and nothing goes beyond it");
+    feed(pair[OTHER][1], 3, 0, 5);
+    check(!take(&in) && !close(tablet[1]) && !take(&in), "a mouse has no position; the tablet goes");
+
     int again[2];
     check(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, again) &&
-          !input_add(&in, again[0], INPUT_POINTER), "a mouse can come back");
+          !input_add(&in, again[0], INPUT_POINTER, NULL), "a mouse can come back");
     feed(again[1], 2, 1, -3);
     check(take(&in) == 1 && is(0, 2, 1, -3, 0), "and is used again");
     for (unsigned i = 0; i < 40; i++)
@@ -2275,9 +2294,9 @@ static void test_input(void)
     for (unsigned i = 0; i < INPUTS; i++)
         free_slots += in.devices[i].fd < 0;
     for (unsigned i = 0; i < free_slots; i++)
-        ok &= !input_add(&in, fcntl(again[0], F_DUPFD_CLOEXEC, 0), INPUT_POINTER);
+        ok &= !input_add(&in, fcntl(again[0], F_DUPFD_CLOEXEC, 0), INPUT_POINTER, NULL);
     int extra = fcntl(again[0], F_DUPFD_CLOEXEC, 0);
-    check(ok && input_add(&in, extra, INPUT_KEYS) < 0 && in.refused == 1 && !close(extra),
+    check(ok && input_add(&in, extra, INPUT_KEYS, NULL) < 0 && in.refused == 1 && !close(extra),
           "a device above the limit is refused but stays open, so it stays grabbed");
     for (unsigned i = 0; i < INPUTS; i++)
         if (in.devices[i].fd >= 0)
@@ -2314,6 +2333,14 @@ static void test_desktop(void)
     desktop_present(&d);
     check(d.x == 639 && d.y == 479 && !pixels[641*480-1] &&
           d.scene.stack[2].x == 210, "cursor clips at bottom right without moving window");
+    desktop_mouse(&d, 3, 0, 100);
+    desktop_mouse(&d, 3, 1, 470);
+    desktop_mouse(&d, 3, 0, 639);
+    check(d.x == 639 && d.y == 479, "a tablet's position waits for the complete report");
+    desktop_mouse(&d, 0, 0, 0);
+    check(d.x == 639 && d.y == 470, "a tablet puts the pointer where it says");
+    desktop_mouse(&d, 3, 1, 479);
+    desktop_mouse(&d, 0, 0, 0);
     desktop_mouse(&d, 2, 0, -600);
     desktop_mouse(&d, 2, 1, -400);
     desktop_mouse(&d, 1, 272, 1);
