@@ -2572,6 +2572,74 @@ static void test_input_order(void)
     }
 }
 
+/* 40 repeats of a key more than one input_read handles, in one write: a socket holds few small ones. */
+static void feed_many(int fd, long sec)
+{
+    static struct event e[INPUT_TURN+40];
+    for (unsigned i = 0; i < INPUT_TURN+40; i++)
+        e[i] = (struct event){sec, i, 1, 30, 2};
+    if (write(fd, e, sizeof e) != sizeof e)
+        check(0, "write many input events");
+}
+
+/* More at once than one input_read handles, on every device that fits. The presses must come in their
+ * order: 8 times B, then A while Shift is down on another keyboard, then `later` keys without it. */
+static void test_input_full(void)
+{
+    for (unsigned shift = 0; shift < 2; shift++) {
+        static struct input in;
+        int pair[INPUTS][2], ok = 1;
+        unsigned later = 0, got = 0, turns = 0, right = 0;
+        input_init(&in, -1);
+        for (unsigned i = 0; i < INPUTS; i++)
+            ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
+                  !input_add(&in, pair[i][0], INPUT_KEYS, NULL);
+        int down = pair[shift][1], keys = pair[!shift][1];
+        for (unsigned i = 0; i < 16; i++) {
+            feed_at(down, 0, 2*i, 1, 48, !(i%2));
+            feed_at(down, 0, 2*i, 0, 0, 0);
+        }
+        for (unsigned i = 0; i < 2; i++) {
+            feed_at(down, 0, i ? 300 : 100, 1, 42, !i);
+            feed_at(down, 0, i ? 300 : 100, 0, 0, 0);
+        }
+        feed_at(keys, 0, 200, 1, 30, 1);
+        feed_at(keys, 0, 200, 0, 0, 0);
+        for (unsigned i = 0; i < 16; i++)
+            for (unsigned j = 1; j < INPUTS; j++) {
+                int fd = j == 1 ? keys : pair[j][1];
+                if (fd == keys && i == 15)
+                    continue;
+                feed_at(fd, 0, 500+later, 1, 16 + later%10, 1);
+                feed_at(fd, 0, 500+later++, 0, 0, 0);
+            }
+        do {
+            unsigned count = take(&in);
+            for (unsigned i = 0; i < count; i++, got++)
+                right += got < 8 ? is(i, 1, 48, 1, 0) : got == 8 ? is(i, 1, 30, 1, LEFT_SHIFT) :
+                         is(i, 1, 16 + (got-9)%10, 1, 0);
+            turns++;
+        } while (!input_wait(&in, -1) && turns < 9);
+        ok &= turns == 2 && got == 9+later && right == got && !take(&in);
+        const unsigned char *left = (const unsigned char *)in.devices[0].batch;
+        for (size_t i = 0; i < sizeof in.devices[0].batch; i++)
+            ok &= !left[i];
+        check(ok, shift ? "with all devices full, Shift on the second keyboard comes before the key"
+                        : "with all devices full, Shift on the first keyboard comes before the key");
+        feed_many(keys, 1);
+        ok = !close(keys) && take(&in) == INPUT_TURN && take(&in) == 40 &&
+             in.devices[!shift].fd >= 0 && !take(&in) && in.devices[!shift].fd < 0;
+        check(ok, "a keyboard that goes is dropped only after all that was typed on it");
+        feed_many(down, 2);
+        feed_at(pair[2][1], 3, 0, 1, 30, 1);
+        ok = take(&in) == INPUT_TURN && !input_wait(&in, -1) && !input_drain(&in) &&
+             input_wait(&in, -1) == -1 && !take(&in);
+        for (unsigned i = 0; i < INPUTS; i++)
+            ok &= i == !shift || !close(pair[i][1]);
+        check(ok && !take(&in) && !input_kinds(&in), "drain also forgets what was read before");
+    }
+}
+
 static void test_keys(void)
 {
     static const char pad[] = "789-456+1230.";
@@ -2845,6 +2913,7 @@ int main(int argc, char **argv)
     test_desktop();
     test_input();
     test_input_order();
+    test_input_full();
     test_keys();
     test_manager();
     test_scene();

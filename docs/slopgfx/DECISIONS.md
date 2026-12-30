@@ -672,7 +672,10 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 - **State:** each device has its own held modifiers, mouse button and dropped-report flag. Shift on
   one keyboard counts for all. When a device goes, what was held on it is released.
 - **Order:** what is waiting on all devices is handled by the time that the kernel gave to each event, so a key means
-  what Shift was at that moment, whichever keyboard has it. One look takes at most 512 events.
+  what Shift was at that moment, whichever keyboard has it. For that the next event of every device must be
+  known before one is handled. So each device has a queue of 32 events in the renderer, and an empty one is
+  filled first. One look handles at most 512 events; the rest stays in the queues, and `poll` then does not
+  wait. Each event is wiped after its use, because it may be a letter of a password.
 - **Limit:** 16 devices. Up to 16 more stay open and grabbed but unused until they are pulled out, so what is typed
   on them does not reach the console. With even more the desktop ends, and the grabs with it.
 - **Alternatives:** looking at `/dev/input` at intervals costs time while idle. A group that may read

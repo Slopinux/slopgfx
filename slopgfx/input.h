@@ -9,8 +9,8 @@
  * them and passes each one to the renderer, which has no right to open a device. */
 enum {
     INPUTS = 16, REFUSED = 16, INPUT_FDS = 1+INPUTS+REFUSED, INPUT_BATCH = 32,
-    INPUT_READS = INPUTS*INPUT_BATCH, /* the most events that one input_read takes from the kernel */
-    INPUT_EVENTS = 2*(INPUT_READS+INPUTS)
+    INPUT_TURN = INPUTS*INPUT_BATCH, /* the most events that one input_read handles */
+    INPUT_EVENTS = 2*(INPUT_TURN+INPUTS)
 };
 enum { INPUT_KEYS = 1, INPUT_POINTER = 2 };
 
@@ -25,6 +25,10 @@ struct input_device {
     int fd;
     unsigned kinds, mods, button, dropped;
     int low[2], span[2], at[2]; /* the axes of a tablet; the span of a mouse is 0 */
+    /* What was read and not handled yet, from `next` on. It can stay until the next input_read. */
+    struct event batch[INPUT_BATCH];
+    unsigned next, count;
+    int more, gone; /* there can be more to read; the device is no longer there */
 };
 struct input {
     int channel;
@@ -52,6 +56,8 @@ int input_rescan(struct input *in);
 int input_add(struct input *in, int fd, unsigned kinds, int range[2][3]);
 unsigned input_kinds(const struct input *in);
 void input_fds(const struct input *in, struct pollfd fds[INPUT_FDS]);
+/* The time for that poll: `ms`, or 0 while there are events that poll does not know of. */
+int input_wait(const struct input *in, int ms);
 /* After poll: new devices, lost devices and events, in the order in which they happened on all
  * devices. Returns the number of events. */
 unsigned input_read(struct input *in, const struct pollfd fds[INPUT_FDS],

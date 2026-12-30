@@ -198,7 +198,7 @@ static int interact(struct desktop *d, int parent, struct input *in,
         for (unsigned i = 0; i < WINDOWS; i++)
             fds[CLIENTS+i] = (struct pollfd){peer_closing(&peers[i]) ? -1 : peers[i].fd, POLLIN, 0};
         input_fds(in, fds+DEVICES);
-        if (poll(fds, FDS, timeout) < 0) {
+        if (poll(fds, FDS, input_wait(in, timeout)) < 0) {
             if (errno == EINTR) {
                 fds[SCRIPT].revents = 0;
                 continue;
@@ -309,7 +309,7 @@ int bench_cancelled(int parent, struct input *in, int ms)
     struct pollfd fds[1+INPUT_FDS] = {{parent, POLLIN, 0}};
     static struct input_event events[INPUT_EVENTS];
     input_fds(in, fds+1);
-    if (poll(fds, 1+INPUT_FDS, ms) < 0 || fds[0].revents)
+    if (poll(fds, 1+INPUT_FDS, input_wait(in, ms)) < 0 || fds[0].revents)
         return 1;
     unsigned count = input_read(in, fds+1, events);
     for (unsigned i = 0; i < count; i++)
@@ -332,7 +332,7 @@ static int view_image(int parent, struct input *in, struct gfx_surface *s,
     for (;;) {
         struct pollfd fds[1+INPUT_FDS] = {{parent, POLLIN, 0}};
         input_fds(in, fds+1);
-        if (poll(fds, 1+INPUT_FDS, -1) < 0) {
+        if (poll(fds, 1+INPUT_FDS, input_wait(in, -1)) < 0) {
             if (errno == EINTR)
                 continue;
             return 1;

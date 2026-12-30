@@ -110,7 +110,7 @@ static int prompt(struct gfx_surface *s, struct input *in, int channel, int pare
     while (result < 0) {
         struct pollfd fds[2+INPUT_FDS] = {{channel, 0, 0}, {parent, POLLIN, 0}};
         input_fds(in, fds+2);
-        if (poll(fds, 2+INPUT_FDS, -1) < 0 || fds[0].revents || fds[1].revents) {
+        if (poll(fds, 2+INPUT_FDS, input_wait(in, -1)) < 0 || fds[0].revents || fds[1].revents) {
             result = LOGIN_FAILED;
             break;
         }
@@ -125,6 +125,7 @@ static int prompt(struct gfx_surface *s, struct input *in, int channel, int pare
     }
     gfx_wipe(&p, sizeof p);
     gfx_wipe(events, sizeof events);
+    gfx_wipe(in->devices, sizeof in->devices); /* This process ends now, also with keys after Enter. */
     return result;
 }
 
