@@ -212,8 +212,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   QMP reads rendered glyphs for edited commands, uid 65534, delayed
   output and recovery from Ctrl-C. Also check maximise, focus changes,
   shell exit and closing a terminal beside a working counter.
-  Other sessions test Esc, renderer death (status 137), Ctrl-Z and F2
-  followed by a switch back from tty2. Each must return to text
+  Other sessions test Esc, renderer death (status 137), Ctrl-Z and F2. Each must return to text
   before poweroff. No window is needed.
 - `make run-test-vga` (in Slopinux/slopinux, part of `run-tests` there) — the display workstream's dual-console
   image (`config/slop/services-vga-login`: a getty on `ttyS0` and one on `tty1`),

@@ -484,8 +484,8 @@ static void test_viewer(void)
 {
     check(viewer_event(VIEW_IGNORE, 1, 16, 1) == VIEW_EXIT &&
           viewer_event(VIEW_IGNORE, 1, 1, 1) == VIEW_EXIT &&
-          viewer_event(VIEW_IGNORE, 1, 60, 1) == VIEW_SWITCH,
-          "Q and Esc exit; F2 switches VT");
+          viewer_event(VIEW_IGNORE, 1, 60, 1) == VIEW_EXIT,
+          "Q, Esc and F2 exit");
     int repeats = 1;
     for (unsigned code = 0; code < 256; code++) {
         int arrow = code == 103 || code == 105 || code == 106 || code == 108;
@@ -2240,6 +2240,7 @@ static void test_manager(void)
           "retained sunset and three ridges reappear after all windows close");
     panel_key(&d, 59);
     panel_key(&d, 103);
+    check(d.menu == APP_COUNT+1, "the menu has one row after the programs");
     panel_key(&d, 28);
     check(d.action == MENU_EXIT && !d.menu, "system menu wraps to exit");
     desktop_destroy(&d);

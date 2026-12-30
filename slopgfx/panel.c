@@ -121,17 +121,18 @@ void desktop_compose(struct desktop *d)
          full(d) ? "Window limit: 6" : "Slopinux", 2);
     for (unsigned i = 1; i <= MENU_EXIT; i++) {
         int y = BAR+HEADER+(i-1)*ROW;
-        const char *name = i <= APP_COUNT ? catalogue[i-1].title :
-                           i == MENU_VT ? "Switch to tty2" : "Exit desktop";
+        const char *name = i <= APP_COUNT ? catalogue[i-1].title : "Exit desktop";
         if (d->menu == i)
             gfx_fill_rect(&s, x+4, y, MENU_W-8, ROW, 0x087f85);
-        else if (i == MENU_VT)
+        else if (i == MENU_EXIT)
             gfx_fill_rect(&s, x+10, y, MENU_W-20, 1, 0x354e6b);
         if (i <= APP_COUNT)
             icon(&s, x+16, y+12, name);
         text(&s, x+44, y+13, name, 2);
-        if (i >= MENU_VT || &catalogue[i-1] == app_find("terminal"))
-            text(&s, x+216, y+16, i == MENU_VT ? "F2" : i == MENU_EXIT ? "Esc" : "Alt+T", 1);
+        if (i == MENU_EXIT)
+            text(&s, x+196, y+16, "F2: console", 1);
+        else if (&catalogue[i-1] == app_find("terminal"))
+            text(&s, x+216, y+16, "Alt+T", 1);
     }
 }
 

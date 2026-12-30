@@ -703,3 +703,14 @@ can keep running as uid 65534 with the serial console open. Avoid background job
   step or, if the note has not enough lines left, not at all.
 - **Alternative:** wrapping at the edge of the window. Then a line of the file is not a line of the
   screen, and moving, clicking and `pad/main/number` need another model. That can come later.
+
+## slopgfx-005 — F2 goes back to the console, not to tty2
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces the handling of F2 in D-174
+  and D-206.
+- **Problem:** nothing runs on tty2 in our images. F2 showed a black screen, and nothing said that Alt-F1
+  goes back. With `--live` it already returned to the console, but the menu still said "Switch
+  to tty2".
+- **Choice:** F2 ends the desktop or the viewer and leaves tty1 active, always. The menu has one row
+  less, and "Exit desktop" names the key and where it goes. Whoever wants another console can
+  press Alt-F2 there.

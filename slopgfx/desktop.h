@@ -14,7 +14,7 @@ struct history {
 
 enum { WINDOWS = 6, BAR = 36 };
 enum placement { PAIR, CENTRE, CASCADE };
-enum { MENU_VT = APP_COUNT+1, MENU_EXIT };
+enum { MENU_EXIT = APP_COUNT+1 };
 
 struct desktop {
     uint16_t clipboard[TEXT_LIMIT+1];

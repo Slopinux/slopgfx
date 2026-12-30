@@ -74,8 +74,7 @@ and XRGB fb0 (640×480 through 4096×2160), like the desktop but without a mouse
 | Arrows | Move the viewport by one eighth of the screen; hold to repeat |
 | Home | Centre without changing zoom |
 | `H` | Hide or show dimensions, zoom and controls |
-| Esc or `Q` | Exit to text mode |
-| F2 | Exit and switch to tty2 |
+| Esc, `Q` or F2 | Exit to text mode |
 
 Use `image` instead for a timed display. `view` accepts no `--hold`, `--fit`
 or `--scale` options.
@@ -104,8 +103,8 @@ exit 2 before taking the VT. Use Esc between sessions.
 
 Click **Apps** at the top or press **F1**. Choose **Counter**, **Palette**,
 **Color Bars**, **slopsh**, **Text Fields**, **SlopFiles** or **SlopPad** with the mouse or Up/Down and Enter. Esc or an
-outside click dismisses the menu. **Switch to tty2** and **Exit desktop**
-end the session like F2 and Esc. Closing the last client leaves Apps available.
+outside click dismisses the menu. **Exit desktop** and F2 or Esc end the
+session and go back to the text console from which it was started. Closing the last client leaves Apps available.
 
 | Action | Mouse | Keyboard (left Alt) |
 |---|---|---|
@@ -142,9 +141,8 @@ frame stays visible until the client redraws. Click the square beside X
 or use left Alt-F10 to maximise the focused window below the panel. Repeat
 to restore its previous position and size. Each window remembers its own
 geometry. If you manually stretch a window to fill the whole work area,
-the toggle returns it to minimum size. Esc returns to text; F2
-restores tty1 and switches to tty2. Both
-exit 0. Setup or restoration failure exits 1. A terminating signal returns
+the toggle returns it to minimum size. Esc and F2 return to the text console
+and exit 0. Setup or restoration failure exits 1. A terminating signal returns
 128 plus its number (including Ctrl-Z, 148) after the supervisor restores
 text mode. Killing the supervisor with SIGKILL prevents that cleanup.
 Left Alt-Tab changes windows. In Counter, **Tab** and **Shift+Tab** move

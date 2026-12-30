@@ -30,8 +30,7 @@ struct vt_state { unsigned short active, signal, state; };
 _Static_assert(sizeof(struct vt_mode) == 8, "seat ABI");
 enum {
     VT_GETMODE = 0x5601, VT_SETMODE = 0x5602, VT_GETSTATE = 0x5603,
-    VT_RELDISP = 0x5605, VT_ACTIVATE = 0x5606, VT_WAITACTIVE = 0x5607,
-    SWITCH = 2
+    VT_RELDISP = 0x5605
 };
 
 static void disconnect(struct desktop *d, struct peer *peers, unsigned id)
@@ -219,7 +218,7 @@ static int interact(struct desktop *d, int parent, struct input *in,
                     disconnect(d, peers, d->pressed);
             } else {
                 if (e.value == 1 && e.code == 60)
-                    return session->live ? 0 : SWITCH;
+                    return 0;
                 if (e.value == 1 && e.code == 66)
                     ui_revoke(ui);
                 if (e.value == 2 && d->menu)
@@ -262,8 +261,6 @@ action:
                 d->action = 0;
                 if (row == MENU_EXIT)
                     return 0;
-                if (row == MENU_VT)
-                    return session->live ? 0 : SWITCH;
                 if (row <= APP_COUNT)
                     start_app(d, peers, ui, &catalogue[row-1]);
             }
@@ -314,8 +311,6 @@ static int view_image(int parent, struct input *in, struct gfx_surface *s,
                                                      events[i].value);
             if (action == VIEW_EXIT)
                 return 0;
-            if (action == VIEW_SWITCH)
-                return SWITCH;
             if (action == VIEW_KEY)
                 redraw |= viewer_key(&v, events[i].code);
         }
@@ -541,12 +536,6 @@ int desktop_session(const struct session *session)
         (void)fputs(result == LOGIN_DENIED ? "slopgfx: Login incorrect\n" :
                     "slopgfx: login failed\n", stderr);
         return 1;
-    }
-    if (result == SWITCH) {
-        if (ioctl_int(tty, VT_ACTIVATE, 2) || ioctl_int(tty, VT_WAITACTIVE, 2))
-            goto failed;
-        (void)puts("slopgfx: switched to tty2");
-        return 0;
     }
     if (result != 1)
         return result;
