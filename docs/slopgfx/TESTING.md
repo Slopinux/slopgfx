@@ -163,7 +163,8 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   Both graphics host suites also run `tests/slopgfx/files.py` in a private
   scratch directory. Check ordering, symlinks, failed navigation, deleted
   ancestors and the boundaries of 1000 cells and 512 entries. Run as a non-root
-  user to exercise traversal through a search-only parent.
+  user to exercise traversal through a search-only parent. Clicks on the drawn rows check that a
+  double click opens one folder.
   Run `/etc/slop/fields.sl`, verify both Polish text values, caret and
   selection pixels, cut/paste, replacement and read-only rejection. Host
   tests cover editing at capacity, malformed UTF-8 and field packets.

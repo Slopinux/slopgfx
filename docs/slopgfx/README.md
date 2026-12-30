@@ -347,8 +347,8 @@ read-only. Saving requires keyboard or pointer input.
 ## SlopFiles
 
 Choose **Apps → SlopFiles** or run `slopgfx desktop files`. Each window
-starts at `/`. Click a row to select it; click an already selected folder
-to enter it. The bottom line shows the selection number, listing count
+starts at `/`. Click a row to select it; click it again, or
+double-click it, to enter a folder. The bottom line shows the selection number, listing count
 and size in bytes for a regular file.
 
 | Key | Action |

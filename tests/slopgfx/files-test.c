@@ -56,4 +56,23 @@ void test_directories(void (*check)(int, const char *))
           "Up skips two removed levels to the surviving ancestor");
     check(!files_action(FILES_UP) && !strcmp(path, "/") &&
           files_action(FILES_UP) < 0, "Up reaches root and stops there");
+    static uint32_t pixels[CLIENT_W*CLIENT_H];
+    struct gfx_surface s = {(unsigned char *)pixels, CLIENT_W, CLIENT_H, CLIENT_W*4,
+                            32, {16,8}, {8,8}, {0,8}};
+    struct message row = {PRESS, 1, 100, TOP+5};
+    unsigned state = 0;
+    check(!mkdir("b/child/deeper", 0700) && !set_text(0, "/") && !selected &&
+          !files_frame(&s, row, &state) && !strcmp(path, "/") &&
+          !files_frame(&s, row, &state) && !strcmp(path, "/b"),
+          "a double click on the first folder opens only that one");
+    check(!files_frame(&s, row, &state) && !strcmp(path, "/b") &&
+          !files_frame(&s, row, &state) && !strcmp(path, "/b/child"),
+          "the next double click opens the next one");
+    row.y += ROW;
+    check(!set_text(0, "/") && !files_frame(&s, row, &state) && selected == 1 && !strcmp(path, "/"),
+          "one click selects another row");
+    navigate(103, 5);
+    navigate(108, 5);
+    check(!files_frame(&s, row, &state) && !strcmp(path, "/") && !files_frame(&s, row, &state) &&
+          !strcmp(path, "/many"), "a row that was selected with the keyboard takes two clicks");
 }

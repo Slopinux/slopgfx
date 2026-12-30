@@ -29,7 +29,7 @@ struct listing {
 static struct listing buffers[2], *list = buffers;
 static struct field_text view;
 static char path[BYTES];
-static unsigned selected, first;
+static unsigned selected, first, clicked; /* clicked: a click selected it */
 static const char *notice;
 
 const struct field_text *files_snapshot(void)
@@ -122,6 +122,7 @@ static int scan(const char *name, struct listing *out)
 static void select_item(unsigned i)
 {
     selected = i;
+    clicked = 0;
     notice = NULL;
     field_decode(view.line[1], list->count ? list->items[i].name : "");
 }
@@ -244,10 +245,14 @@ int files_frame(struct gfx_surface *s, struct message m, unsigned *state)
         else if (m.y >= TOP && m.y < TOP+rows*ROW) {
             unsigned i = first+(m.y-TOP)/ROW;
             if (i < list->count) {
-                if (i == selected)
+                /* A new folder starts with a selected row, which must not count as the first
+                 * of two clicks: a double click would open two folders. */
+                if (i == selected && clicked) {
                     navigate(28, rows);
-                else
+                } else {
                     select_item(i);
+                    clicked = 1;
+                }
             }
         }
     }
