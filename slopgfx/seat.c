@@ -151,8 +151,9 @@ static int interact(struct desktop *d, int parent, struct input *in,
     static struct input_event events[INPUT_EVENTS];
     int showing = 0;
     unsigned refused = 0;
-    if (printf("slopgfx: desktop ready renderer=%d\nslopgfx: clients=%d",
-               (int)getpid(), (int)peers[0].pid) < 0 ||
+    /* Each line in one write: the shell may show its prompt at the same time. */
+    if (printf("slopgfx: desktop ready renderer=%d\n", (int)getpid()) < 0 ||
+        printf("slopgfx: clients=%d", (int)peers[0].pid) < 0 ||
         (peers[1].fd >= 0 && printf(",%d", (int)peers[1].pid) < 0) ||
         putchar('\n') < 0 || fflush(stdout) != 0 || ui_start(ui, session, peers))
         return 1;
