@@ -729,3 +729,16 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 - **Not covered:** closing only the window of SlopPad, a stop from outside (a signal or a change of the
   console), and what a program in the terminal has not saved.
 - Esc still leaves the image viewer, the benchmark and the login, where it loses nothing.
+
+## slopgfx-007 — A window is started through /proc/self/exe
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces the fixed path of D-179.
+- **Problem:** the renderer started `/bin/slopgfx` for each window. From SPAM's profile there is no such
+  file, so no window opened, and nothing said why.
+- **Choice:** `/proc/self/exe`. It leads to the file that is running, also for the unprivileged user when a
+  directory on the way is closed to it, and also when an update has replaced the file. So both sides
+  of the private protocol are always the same version. It is still a constant: no name from outside reaches `exec`.
+- **Alternative:** the path in `argv[0]`. It can be anything, needs a search in `PATH`, and leads to the new
+  file after an update.
+- **Failures:** the desktop reads how the client ended. If it never showed a frame, a box and stderr say
+  why. A terminal without `/dev/pts` has an exit status of its own (3), because that is the usual reason.

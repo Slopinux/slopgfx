@@ -15,7 +15,7 @@ struct history {
 enum { WINDOWS = 6, BAR = 36 };
 enum placement { PAIR, CENTRE, CASCADE };
 enum { MENU_EXIT = APP_COUNT+1, DISCARD };
-enum { ASK_STAY = 1, ASK_DISCARD };
+enum { ASK_STAY = 1, ASK_DISCARD, NOTICE };
 
 struct desktop {
     uint16_t clipboard[TEXT_LIMIT+1];
@@ -33,7 +33,8 @@ struct desktop {
     struct window hidden[WINDOWS];
     unsigned grant, menu, action, locks;
     unsigned asking; /* the selected answer, or 0 */
-    int invoke, launch_failed;
+    char told[40], why[72]; /* the two lines of the notice */
+    int invoke;
     uint32_t *storage;
 };
 
@@ -45,6 +46,8 @@ void desktop_task(struct desktop *d, unsigned id);
 void panel_draw(struct desktop *d);
 /* Ask before unsaved text is lost. The answer to leave is the action DISCARD. */
 void panel_ask(struct desktop *d);
+/* Show a notice until somebody closes it. */
+void panel_tell(struct desktop *d, const char *what, const char *why);
 int panel_click(struct desktop *d);
 int panel_key(struct desktop *d, unsigned code);
 void desktop_compose(struct desktop *d);

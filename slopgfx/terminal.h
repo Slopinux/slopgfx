@@ -31,6 +31,7 @@ unsigned keypad_key(unsigned code, unsigned *mods);
 unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes);
 int terminal_frame(struct gfx_surface *s, struct message m, unsigned *state);
 int terminal_next(void);
+int terminal_missing(void);
 void terminal_stop(void);
 int terminal_path(const char *home, uid_t uid, char *out, size_t size);
 

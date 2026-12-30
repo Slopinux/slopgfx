@@ -33,10 +33,26 @@ enum {
     VT_RELDISP = 0x5605
 };
 
+static void cannot_open(struct desktop *d, const char *title, const char *why)
+{
+    char what[sizeof d->told];
+    (void)snprintf(what, sizeof what, "%s cannot start", title);
+    panel_tell(d, what, why);
+    (void)fprintf(stderr, "slopgfx: cannot open window: %s: %s\n", title, why);
+}
+
 static void disconnect(struct desktop *d, struct peer *peers, unsigned id)
 {
+    struct peer *p = &peers[id-1];
+    const char *title = d->titles[id-1];
+    int opened = p->front_serial || p->close_by;
     desktop_disconnect(d, id);
-    peer_stop(&peers[id-1]);
+    int status = peer_stop(p);
+    if (!opened) {
+        char why[sizeof d->why];
+        peer_reason(status, why, sizeof why);
+        cannot_open(d, title, why);
+    }
 }
 
 static void request_close(struct desktop *d, struct peer *peers, unsigned id)
@@ -99,14 +115,14 @@ static void start_app(struct desktop *d, struct peer *peers, struct automation *
         if (!peer_start(&peers[i], app, -1)) {
             if (!desktop_open(d, i+1, app, CASCADE))
                 return;
-            peer_stop(&peers[i]);
+            (void)peer_stop(&peers[i]);
         }
-        d->launch_failed = 1;
-        break;
+        cannot_open(d, app->title, strerror(errno));
+        return;
     }
-    d->menu = 1;
+    d->menu = 1; /* It says that all windows are in use. */
     panel_draw(d);
-    (void)fputs("slopgfx: cannot open window\n", stderr);
+    (void)fputs("slopgfx: cannot open window: the limit is reached\n", stderr);
 }
 
 /* 0 when the desktop can end now. Otherwise it asks first. */
@@ -134,6 +150,7 @@ static int interact(struct desktop *d, int parent, struct input *in,
         {parent,POLLIN,0}, {children,POLLIN,0}, {-1,POLLIN,0}, {-1,POLLIN,0}};
     static struct input_event events[INPUT_EVENTS];
     int showing = 0;
+    unsigned refused = 0;
     if (printf("slopgfx: desktop ready renderer=%d\nslopgfx: clients=%d",
                (int)getpid(), (int)peers[0].pid) < 0 ||
         (peers[1].fd >= 0 && printf(",%d", (int)peers[1].pid) < 0) ||
@@ -208,6 +225,11 @@ static int interact(struct desktop *d, int parent, struct input *in,
                 disconnect(d, peers, i+1);
         }
         unsigned count = input_read(in, fds+DEVICES, events);
+        if (refused != in->refused) {
+            refused = in->refused;
+            panel_tell(d, "Too many keyboards and mice",
+                       "The new one is not used. Pull out another one and plug it in again.");
+        }
         if (d->locks != in->locks) {
             d->locks = in->locks;
             panel_draw(d);
@@ -232,7 +254,7 @@ static int interact(struct desktop *d, int parent, struct input *in,
                     ui_revoke(ui);
                 if (e.value == 2 && (d->menu || d->asking))
                     continue;
-                if (e.value == 1 && !d->asking &&
+                if (e.value == 1 && (!d->asking || d->asking == NOTICE) &&
                     (e.code == 60 || (e.code == 14 && (alt || (mods & ALTGR)) && (mods & CTRL_MASK)))) {
                     if (!stays(d, peers))
                         return 0;
@@ -394,7 +416,7 @@ static int renderer(int parent, int lifetime, int devices, const struct session 
     if (grant[0] >= 0)
         (void)close(grant[0]);
     for (unsigned i = 0; i < WINDOWS; i++)
-        peer_stop(&peers[i]);
+        (void)peer_stop(&peers[i]);
     if (kms_close(&kms))
         result = 1;
     desktop_destroy(&d);

@@ -1,6 +1,7 @@
 #ifndef SLOPGFX_CHANNEL_H
 #define SLOPGFX_CHANNEL_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
@@ -22,6 +23,7 @@ enum {
     BUTTON_TAB, TERM_KEY, TERM_READY, TERM_READ, TERM_SCROLL
 };
 enum { TEXT_LIMIT = 1000 };
+enum { NO_TERMINAL = 3 }; /* exit status of a client */
 struct field_text { uint16_t line[2][TEXT_LIMIT+1]; };
 struct message { uint32_t op, serial, x, y; };
 
@@ -55,7 +57,10 @@ struct peer {
 struct desktop;
 struct application;
 int peer_start(struct peer *p, const struct application *app, int grant);
-void peer_stop(struct peer *p);
+/* Returns how the client ended, as from waitpid. */
+int peer_stop(struct peer *p);
+/* Why a client with this end never showed its window. */
+void peer_reason(int status, char *out, size_t size);
 int peer_close(struct peer *p, int64_t now);
 int peer_closing(const struct peer *p);
 int peer_press(struct peer *p, unsigned x, unsigned y);

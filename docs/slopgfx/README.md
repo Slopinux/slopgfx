@@ -157,12 +157,19 @@ clears its selection and resuming leaves it unselected. **Polski**
 and **English** switch the labels without changing the count or pause
 state. The count wraps to zero after 1,073,741,823. In Palette, click a swatch or press Enter to cycle
 through six colours; the preview shows the selected RGB hex code.
+If a window cannot
+start, a box says why, and so does stderr. The usual reason is a system without `/dev/pts`,
+which the terminal needs. Close the box with Enter, Esc or a click.
 SIGTERM closes a client
 without closing its sibling. Click X or press left Alt-F4 to close the
 focused window. A client that fails to exit within one second is terminated.
 While a window is busy drawing, the desktop keeps up to 16 pending inputs
 for it. Further clicks or keystrokes may be lost until space opens up.
 Filling the queue leaves the window open.
+
+The windows are the same program again: slopgfx starts itself through `/proc/self/exe`. So it
+works from `/bin` and from the profile of SPAM (`spam install slopgfx`), and an update while
+the desktop runs does not mix two versions.
 
 The first version supports 32 bpp truecolour only (QEMU's normal bochs-drm mode).
 Any other format is refused with `EOPNOTSUPP`. `slopgfx` must be root because the

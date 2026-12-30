@@ -38,6 +38,9 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   pairs: modifiers across keyboards, a device that is pulled out with a key or button held, dropped
   reports, a device that comes back, the range of a tablet, Caps Lock, Num Lock and the number pad, and the limit. It does not open or grab a real device: that is
   tested by hand with QEMU's `device_add` and `device_del` (slopgfx-002).
+- `test_start` in the same suite starts two clients with `peer_start`. The test program is then its own
+  client, so this checks `/proc/self/exe`, and that the reason of a window that cannot start
+  arrives.
 - `tests/slopgfx/lifecycle.c` runs 128 deterministic display sessions over
   socket pairs in both host builds. Each seed varies focus, resizes and input,
   ending with close, EOF, a stale serial or invalid commit arguments. It checks

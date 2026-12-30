@@ -131,6 +131,12 @@ fail:
     return -1;
 }
 
+/* No terminal could be opened, so there never was a shell. */
+int terminal_missing(void)
+{
+    return master < 0;
+}
+
 void terminal_stop(void)
 {
     if (master >= 0)

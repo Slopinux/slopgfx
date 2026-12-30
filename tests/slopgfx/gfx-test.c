@@ -1980,6 +1980,30 @@ static int denied_get(struct automation *ui, int fd, char *id)
     return !close(errors[0]) && ok;
 }
 
+/* The test is the program that is started here: see main. */
+static void test_start(void)
+{
+    struct peer p = {.fd = -1};
+    struct message m;
+    char why[72];
+    int ok = !peer_start(&p, app_find("counter"), -1);
+    struct pollfd fd = {p.fd, POLLIN, 0};
+    check(ok && poll(&fd, 1, 5000) == 1 && !channel_read(p.fd, &m, MSG_DONTWAIT) && m.op == HELLO,
+          "a window runs this very program, wherever its file is");
+    (void)peer_stop(&p);
+    ok = !peer_start(&p, app_find("terminal"), -1);
+    fd.fd = p.fd;
+    ok = ok && poll(&fd, 1, 5000) == 1 && channel_read(p.fd, &m, MSG_DONTWAIT) < 0;
+    int status = peer_stop(&p);
+    peer_reason(status, why, sizeof why);
+    check(ok && WIFEXITED(status) && WEXITSTATUS(status) == NO_TERMINAL && strstr(why, "/dev/pts"),
+          "a window that cannot start leaves its reason");
+    peer_reason(127<<8, why, sizeof why);
+    ok = strstr(why, "cannot be started") != NULL;
+    peer_reason(SIGKILL, why, sizeof why);
+    check(ok && !strcmp(why, "Its program was ended by signal 9."), "reasons for a failed start");
+}
+
 static void test_grants(void)
 {
     struct session session;
@@ -2312,6 +2336,18 @@ static void test_manager(void)
     panel_ask(&d);
     click_at(&d, 340, 260);
     check(!d.asking && d.action == DISCARD, "a click can exit");
+    d.action = 0;
+    panel_tell(&d, "slopsh", "a reason");
+    panel_key(&d, 15);
+    check(d.asking == NOTICE && !strcmp(d.why, "a reason") && panel_key(&d, 30),
+          "a notice stays until it is closed");
+    panel_ask(&d);
+    panel_tell(&d, "slopsh", "another");
+    check(d.asking == ASK_STAY, "a notice does not replace the question");
+    panel_key(&d, 1);
+    panel_tell(&d, "slopsh", "a reason");
+    click_at(&d, 100, 260);
+    check(!d.asking && !d.action, "a click closes the notice");
     desktop_destroy(&d);
 }
 
@@ -2692,6 +2728,11 @@ int main(int argc, char **argv)
         return login_fixture(argv[2], (int)number(argv[3]));
     if ((argc == 4 || argc == 5) && !strcmp(argv[1], "--path"))
         return path_fixture(argv[2], argv[3], argv[4]);
+    /* The clients of test_start. */
+    if (argc == 2 && !strcmp(argv[1], "counter"))
+        return channel_send(CHANNEL_FD, (struct message){HELLO,1,3,3}) != 0;
+    if (argc == 2 && !strcmp(argv[1], "terminal"))
+        return NO_TERMINAL;
     if (argc == 2 && !strcmp(argv[1], "--png"))
         return decoder_fixture(1);
     if (argc == 2 && !strcmp(argv[1], "--inflate"))
@@ -2706,6 +2747,7 @@ int main(int argc, char **argv)
     test_input_recovery();
     test_apps();
     test_grants();
+    test_start();
     test_fields();
     test_files();
     test_pad();
