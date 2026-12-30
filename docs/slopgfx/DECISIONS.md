@@ -742,3 +742,16 @@ can keep running as uid 65534 with the serial console open. Avoid background job
   file after an update.
 - **Failures:** the desktop reads how the client ended. If it never showed a frame, a box and stderr say
   why. A terminal without `/dev/pts` has an exit status of its own (3), because that is the usual reason.
+
+## slopgfx-008 — The card that shows tty1
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review.
+- **Problem:** slopgfx always drew on `/dev/fb0`. With two cards the numbers follow the order of the
+  drivers, so the desktop could appear on one screen while the console waited on the other.
+- **Choice:** ask the kernel which framebuffer shows console 1 (`FBIOGET_CON2FBMAP`) and take that one in all
+  commands. `--kms` takes the DRM card that sysfs lists for the same framebuffer. Without an answer
+  slopgfx takes the first framebuffer and says so.
+- **Alternatives:** an option for the card: a person at a wrong screen cannot be asked to know one. The same
+  picture on both: more work for each frame, and the screens may differ in size.
+- **Not tested by a suite here:** the host has no such device. It was tried by hand in QEMU
+  ([TESTING.md](TESTING.md)).

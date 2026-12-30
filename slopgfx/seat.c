@@ -365,7 +365,7 @@ static int renderer(int parent, int lifetime, int devices, const struct session 
     /* USB enumeration and module probes can finish after the Live shell starts. */
     input_init(&in, devices);
     if (input_open(&in, INPUT_KEYS | (session->viewer ? 0 : INPUT_POINTER), parent,
-                   session->live ? 4000 : 0) || fbdev_open(&fb, "/dev/fb0") < 0)
+                   session->live ? 4000 : 0) || fbdev_open_console(&fb) < 0)
         return 1;
     struct gfx_surface s = fb.surface;
     if (s.red.offset != 16 || s.green.offset != 8 || s.blue.offset || s.stride % 4 ||
@@ -377,7 +377,7 @@ static int renderer(int parent, int lifetime, int devices, const struct session 
     in.size[1] = s.height;
     struct plane p = {fb.map, fb.map_length/4, s.width, s.height, s.stride/4};
     struct kms kms = {.fd = -1};
-    if (session->kms && kms_open(&kms, p.width, p.height)) {
+    if (session->kms && kms_open(&kms, fb.number, p.width, p.height)) {
         int error = errno;
         if (kms_close(&kms))
             return 1;
@@ -576,11 +576,11 @@ int desktop_session(const struct session *session)
         return result;
 failed:
     if (session->viewer) {
-        (void)fputs("slopgfx: viewer requires free active tty1, keyboard and XRGB fb0 (640x480 to 4096x2160)\n",
+        (void)fputs("slopgfx: viewer requires free active tty1, keyboard and an XRGB framebuffer (640x480 to 4096x2160)\n",
                     stderr);
         return 1;
     }
-    (void)fputs("slopgfx: desktop requires free active tty1, keyboard, mouse or tablet and XRGB fb0 (640x480 to 4096x2160)\n",
+    (void)fputs("slopgfx: desktop requires free active tty1, keyboard, mouse or tablet and an XRGB framebuffer (640x480 to 4096x2160)\n",
                 stderr);
     return 1;
 }

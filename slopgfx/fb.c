@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -80,6 +81,41 @@ fail:
         errno = saved;
     }
     return -1;
+}
+
+/* struct fb_con2fbmap: the kernel answers for a console, whichever framebuffer is asked. */
+struct console_map { unsigned int console, framebuffer; };
+
+int fbdev_open_console(struct fbdev *fb)
+{
+    enum { NUMBERS = 32 };
+    struct console_map map = {1, NUMBERS};
+    unsigned int number = 0;
+    char path[24];
+    int any = -1;
+
+    for (unsigned int i = 0; i < NUMBERS && any < 0; i++) {
+        if (snprintf(path, sizeof path, "/dev/fb%u", i) < 0)
+            return -1;
+        any = open(path, O_RDONLY | O_CLOEXEC);
+        if (any >= 0)
+            number = i;
+    }
+    if (any >= 0) {
+        /* A number out of range means that no framebuffer shows the console. */
+        if (ioctl(any, FBIOGET_CON2FBMAP, &map) == 0 && map.framebuffer < NUMBERS)
+            number = map.framebuffer;
+        else
+            (void)fprintf(stderr, "slopgfx: the console is on no graphics card; "
+                                  "using /dev/fb%u\n", number);
+        (void)close(any);
+    }
+    if (snprintf(path, sizeof path, "/dev/fb%u", number) < 0)
+        return -1;
+    int result = fbdev_open(fb, path);
+
+    fb->number = number;
+    return result;
 }
 
 void fbdev_close(struct fbdev *fb)

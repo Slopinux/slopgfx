@@ -255,6 +255,16 @@ analyzer for every C source, a second build of `slopgfx` and `slopgfx-ubsan`, an
 optional `gfx-wayland-test` and `gfx-x11-test` are here too. No test here shows slopgfx on a
 screen: that is `run-test-gfx`, in Slopinux/slopinux.
 
+## By hand, with real devices of QEMU
+
+No suite covers these. Boot `slopinux-live.iso` in text mode with a second disk that has the new program,
+run `slopsh /bin/load-gpu-modules`, copy the program over `/bin/slopgfx` and start it:
+
+- `-device qemu-xhci -device usb-kbd,id=k -device usb-mouse,id=m`: both keyboards type and both mice move.
+  After `device_del` of `k` and `m` the desktop goes on, after `device_add` it uses them again.
+- `-device usb-tablet`: the pointer is where QEMU says, also in the corners.
+- `-vga std -device virtio-gpu-pci`: the desktop is on the screen that showed the console, also with `--kms`.
+
 ## Suites that stay in Slopinux/slopinux
 
 They boot whole images with other components. Until the images there take the published `slopgfx` package,

@@ -47,8 +47,8 @@ static void usage(void)
 
 static int open_fb(struct fbdev *fb)
 {
-    if (fbdev_open(fb, "/dev/fb0") != 0) {
-        (void)fprintf(stderr, "slopgfx: /dev/fb0: %s\n", strerror(errno));
+    if (fbdev_open_console(fb) != 0) {
+        (void)fprintf(stderr, "slopgfx: /dev/fb%u: %s\n", fb->number, strerror(errno));
         return -1;
     }
     return 0;

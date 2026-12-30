@@ -20,7 +20,7 @@ slopgfx desktop [--kms] [--observe|--control N SCRIPT] [APP [APP]]
 slopgfx bench [--kms]
 ```
 
-- `info` reports the visible resolution, bits per pixel and stride of `/dev/fb0`.
+- `info` reports the visible resolution, bits per pixel and stride of the screen.
 - `mode` prints whether the active VT is in `KD_TEXT` or `KD_GRAPHICS`.
 - `clear` fills the visible screen with a packed 24-bit RGB colour. `--hold` keeps
   the VT in graphics mode for the given seconds (bounded to 3600) before restoring
@@ -170,6 +170,10 @@ Filling the queue leaves the window open.
 The windows are the same program again: slopgfx starts itself through `/proc/self/exe`. So it
 works from `/bin` and from the profile of SPAM (`spam install slopgfx`), and an update while
 the desktop runs does not mix two versions.
+
+With two graphics cards everything is drawn on the one that shows the text console `tty1`,
+also with `--kms`. The other screen stays as it was. If no card shows the console, slopgfx
+takes the first one and says so.
 
 The first version supports 32 bpp truecolour only (QEMU's normal bochs-drm mode).
 Any other format is refused with `EOPNOTSUPP`. `slopgfx` must be root because the

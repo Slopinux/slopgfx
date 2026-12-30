@@ -69,9 +69,11 @@ struct fb_fix_screeninfo {
 
 #define FBIOGET_VSCREENINFO 0x4600UL
 #define FBIOGET_FSCREENINFO 0x4602UL
+#define FBIOGET_CON2FBMAP   0x460FUL
 
 struct fbdev {
     int fd;
+    unsigned number; /* of /dev/fbN, after fbdev_open_console */
     void *map;
     size_t map_length;
     struct gfx_surface surface;
@@ -79,6 +81,9 @@ struct fbdev {
 
 /* Open /dev/fb0, query its mode and map the framebuffer. Returns 0 or -1 (errno). */
 int fbdev_open(struct fbdev *fb, const char *path);
+/* The same for the card that shows the text console tty1. With two cards that may be any
+ * of them. Says so on stderr if the console is on none and it takes the first. */
+int fbdev_open_console(struct fbdev *fb);
 void fbdev_close(struct fbdev *fb);
 
 #endif

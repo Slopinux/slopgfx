@@ -1607,6 +1607,26 @@ static void test_scanout(void)
     check(!close(fds[0]) && !close(fds[1]), "close flip fixtures");
 }
 
+/* The card of a framebuffer, as sysfs lists it. */
+static void test_card(void)
+{
+    static const char *const others[] = {"renderD128", "controlD64", "card", "card1-VGA-1"};
+    char dir[40], path[80], name[16] = "";
+    int ok = (!mkdir("build", 0700) || errno == EEXIST) &&
+             snprintf(dir, sizeof dir, "build/card-%d", (int)getpid()) > 0 && !mkdir(dir, 0700);
+    for (unsigned i = 0; i < 4; i++)
+        ok &= snprintf(path, sizeof path, "%s/%s", dir, others[i]) > 0 && !mkdir(path, 0700);
+    check(ok && kms_card(dir, name, sizeof name) && errno == ENODEV && !name[0],
+          "connectors and render nodes are no card");
+    ok = snprintf(path, sizeof path, "%s/card12", dir) > 0 && !mkdir(path, 0700);
+    check(ok && !kms_card(dir, name, sizeof name) && !strcmp(name, "card12"),
+          "KMS takes the card of the framebuffer, not always card0");
+    ok = !rmdir(path);
+    for (unsigned i = 0; i < 4; i++)
+        ok &= snprintf(path, sizeof path, "%s/%s", dir, others[i]) > 0 && !rmdir(path);
+    check(ok && !rmdir(dir) && kms_card(dir, name, sizeof name), "a missing directory names no card");
+}
+
 static void edit(struct fields *f, unsigned code, unsigned mods)
 {
     fields_event(f, (struct message){FIELD_KEY,1,code,mods});
@@ -2755,6 +2775,7 @@ int main(int argc, char **argv)
     test_unsaved();
     test_pad_save();
     test_scanout();
+    test_card();
     test_surface();
     test_terminal_font();
     test_terminal();

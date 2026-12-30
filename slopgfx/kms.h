@@ -12,7 +12,10 @@ struct kms {
     int64_t deadline;
 };
 
-int kms_open(struct kms *k, int width, int height);
+/* Find the name of the DRM card ("card1") in a sysfs directory. */
+int kms_card(const char *directory, char *out, size_t size);
+/* Open the card of framebuffer number `fb`. */
+int kms_open(struct kms *k, unsigned fb, int width, int height);
 int kms_submit(struct kms *k);
 int kms_complete(struct kms *k);
 int kms_wait(struct kms *k);
