@@ -22,9 +22,9 @@ unsigned keypad_key(unsigned code, unsigned *mods)
 
 unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes)
 {
-    static const char normal[] = "\0\0""1234567890-=\177\tqwertyuiop[]\r\0"
+    static const char normal[] = "\0\033""1234567890-=\177\tqwertyuiop[]\r\0"
                                  "asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
-    static const char upper[] = "\0\0!@#$%^&*()_+\177\tQWERTYUIOP{}\r\0"
+    static const char upper[] = "\0\033!@#$%^&*()_+\177\tQWERTYUIOP{}\r\0"
                                 "ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
     static const char *const special[] = {
         "\033[H", "\033[A", "\033[5~", "\033[D", "\033[C",

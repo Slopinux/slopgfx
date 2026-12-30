@@ -97,14 +97,16 @@ slopgfx desktop --kms counter terminal
 
 Choose one or two names from `counter`, `palette`, `bars`, `terminal`, `fields`, `files` and `pad`. Repeating a name
 starts independent instances. Paths, unknown names and extra arguments
-exit 2 before taking the VT. Use Esc between sessions.
+exit 2 before taking the VT. Use F2 between sessions.
 
 ### Managing windows
 
 Click **Apps** at the top or press **F1**. Choose **Counter**, **Palette**,
 **Color Bars**, **slopsh**, **Text Fields**, **SlopFiles** or **SlopPad** with the mouse or Up/Down and Enter. Esc or an
-outside click dismisses the menu. **Exit desktop** and F2 or Esc end the
-session and go back to the text console from which it was started. Closing the last client leaves Apps available.
+outside click dismisses the menu. **Exit desktop**, F2 and Ctrl-Alt-Backspace end the
+session and go back to the text console from which it was started. If SlopPad has text that is
+not saved, the desktop asks first: Tab chooses, Enter does it, Esc goes back. Esc
+does not end the desktop. It goes to the window in front, like every other key. Closing the last client leaves Apps available.
 
 | Action | Mouse | Keyboard (left Alt) |
 |---|---|---|
@@ -141,8 +143,8 @@ frame stays visible until the client redraws. Click the square beside X
 or use left Alt-F10 to maximise the focused window below the panel. Repeat
 to restore its previous position and size. Each window remembers its own
 geometry. If you manually stretch a window to fill the whole work area,
-the toggle returns it to minimum size. Esc and F2 return to the text console
-and exit 0. Setup or restoration failure exits 1. A terminating signal returns
+the toggle returns it to minimum size. F2 and Ctrl-Alt-Backspace return to the text
+console and exit 0. Setup or restoration failure exits 1. A terminating signal returns
 128 plus its number (including Ctrl-Z, 148) after the supervisor restores
 text mode. Killing the supervisor with SIGKILL prevents that cleanup.
 Left Alt-Tab changes windows. In Counter, **Tab** and **Shift+Tab** move
@@ -166,7 +168,7 @@ The first version supports 32 bpp truecolour only (QEMU's normal bochs-drm mode)
 Any other format is refused with `EOPNOTSUPP`. `slopgfx` must be root because the
 image's `/dev/fb0` is root-only; permissions and a `video` group are a later decision.
 The dedicated framebuffer image and Stage 10 Live ISO include `slopgfx`.
-On Live, press G at SlopBoot for a graphical terminal. Esc returns to
+On Live, press G at SlopBoot for a graphical terminal. F2 returns to
 the unauthenticated tty1 root console. The installer and installed disk
 do not include the desktop.
 
@@ -177,7 +179,7 @@ display to send keys to the focused window. Try `id -u`, `pwd`, `ls /bin`
 or `cat` followed by Ctrl-C. The new shell runs as uid 65534 with
 `PATH=/bin`, `HOME=/` and `TERM=slopterm`. It is independent of the
 root serial shell. `exit` or Ctrl-D at an empty prompt closes the window;
-Esc exits the desktop. `slopgfx desktop terminal terminal` opens two
+F2 exits the desktop. `slopgfx desktop terminal terminal` opens two
 separate PTYs. Use left Alt-Tab to switch between them.
 
 - A single window starts at 80×24 cells if space permits. With a sibling
@@ -324,8 +326,8 @@ you type or paste more than a line holds, the text goes on in the next line, and
 next line** stays beside the title until you save. In a note with 128 lines, what does not
 fit is refused, and **Note full: 128 lines** stays until you join or remove a line. **Line too
 long** means that two lines are too long to be joined.
-There is no reopen operation or save prompt. Closing discards unsaved
-edits; `/tmp` is temporary and copies do not survive a fresh boot.
+There is no reopen operation. Leaving the desktop asks about unsaved text, but closing just this
+window discards it; `/tmp` is temporary and copies do not survive a fresh boot.
 
 ```sh
 slopgfx desktop --control 1 'slopsh /etc/slop/pad.sl' pad
@@ -491,7 +493,7 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 on the active output. The console prints `KMS flip event received` on
 the first confirmed flip. Setup or first-submit failure explicitly falls
 back to unsynchronised fbdev. A lost event during operation ends the session
-instead of reusing a potentially busy buffer. Esc restores the original
+instead of reusing a potentially busy buffer. Leaving restores the original
 framebuffer and text console. Tested on QEMU bochs-drm, one active CRTC
 matching the fbdev mode. No mode or output selection.
 

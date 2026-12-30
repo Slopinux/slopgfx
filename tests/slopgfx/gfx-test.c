@@ -1494,8 +1494,8 @@ static void test_terminal(void)
     check(term_key(46, LEFT_CTRL, &b) == 1 && b == 3 && term_key(2, LEFT_SHIFT, &b) == 1 &&
           b == '!' && term_key(57, 0, &b) == 1 && b == ' ' &&
           term_key(105, 0, &b) == 3 && b == 0x445b1b &&
-          term_key(111, 0, &b) == 4 && b == 0x7e335b1b && !term_key(60,0,&b),
-          "terminal keyboard maps Ctrl-C, Shift, Space, Left and Delete but not F2");
+          term_key(1, 0, &b) == 1 && b == 27 && term_key(111, 0, &b) == 4 && b == 0x7e335b1b && !term_key(60,0,&b),
+          "terminal keyboard maps Ctrl-C, Shift, Space, Left, Esc and Delete but not F2");
     check(term_key(45, ALTGR, &b) == 2 && b == 0xbac5 &&
           term_key(44, ALTGR, &b) == 2 && b == 0xbcc5 &&
           term_key(38, ALTGR | RIGHT_SHIFT, &b) == 2 && b == 0x81c5 &&
@@ -1779,6 +1779,47 @@ static unsigned line_length(const struct pad *p, unsigned row)
     while (n < TEXT_LIMIT && p->lines[row][n])
         n++;
     return n;
+}
+
+/* The desktop asks before it ends if one of these is true. */
+static void test_unsaved(void)
+{
+    static uint32_t screen[640*480], slot[2][CLIENT_W*CLIENT_H];
+    struct session session = {.apps = {app_find("pad")}};
+    struct desktop d;
+    struct field_text text = {0};
+    struct message m;
+    int pair[2];
+    if (desktop_init(&d, (struct plane){screen,640*480,640,480,640}, &session)) {
+        check(0, "unsaved text desktop");
+        return;
+    }
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair)) {
+        check(0, "unsaved text channel");
+        desktop_destroy(&d);
+        return;
+    }
+    struct peer p = {.fd=pair[0], .pixels={slot[0],slot[1]}, .fields=1, .pad=1, .owner=&d,
+                     .serial=1, .waiting=1, .window=1, .width=CLIENT_W, .wanted_w=CLIENT_W,
+                     .height=CLIENT_H, .wanted_h=CLIENT_H};
+    check(!channel_write(pair[1], (struct message){FIELD_COMMIT,1,0,0}, &text) &&
+          !peer_dispatch(&p, &d, 1) && !peer_unsaved(&p), "a blank note can be left");
+    check(!peer_key(&p, 30, 0) && peer_unsaved(&p), "a letter on its way is not saved");
+    text.line[0][0] = 'a';
+    check(!channel_write(pair[1], (struct message){FIELD_COMMIT,2,1,SELECTION(0,1,1)|UNSAVED}, &text) &&
+          !peer_dispatch(&p, &d, 1) && !p.waiting && p.selection == SELECTION(0,1,1) &&
+          peer_unsaved(&p), "SlopPad says that its text is not saved");
+    check(!peer_key(&p, 31, LEFT_CTRL) &&
+          !channel_write(pair[1], (struct message){FIELD_COMMIT,3,0,SELECTION(0,1,1)}, &text) &&
+          !peer_dispatch(&p, &d, 1) && !peer_unsaved(&p), "after saving it can be left");
+    p.pad = 0;
+    check(!peer_key(&p, 30, 0) && !peer_unsaved(&p) &&
+          !channel_write(pair[1], (struct message){FIELD_COMMIT,4,1,UNSAVED}, &text) &&
+          peer_dispatch(&p, &d, 1) < 0, "only SlopPad has text to save");
+    while (!channel_read(pair[1], &m, MSG_DONTWAIT))
+        continue;
+    check(!close(pair[0]) && !close(pair[1]), "close unsaved text sockets");
+    desktop_destroy(&d);
 }
 
 /* Nothing that is typed or pasted into a full line may be lost. */
@@ -2243,6 +2284,34 @@ static void test_manager(void)
     check(d.menu == APP_COUNT+1, "the menu has one row after the programs");
     panel_key(&d, 28);
     check(d.action == MENU_EXIT && !d.menu, "system menu wraps to exit");
+    d.action = 0;
+    panel_key(&d, 59);
+    panel_ask(&d);
+    desktop_present(&d);
+    check(d.asking == ASK_STAY && !d.menu && pixels[(174+72+4)*640+80+20] == 0x087f85 &&
+          pixels[(174+72+4)*640+80+248] == 0x344968,
+          "the question closes the menu and selects the harmless answer");
+    check(panel_key(&d, 30) && panel_key(&d, 59) && !d.menu && d.asking == ASK_STAY,
+          "no other key passes the question");
+    panel_key(&d, 28);
+    check(!d.asking && !d.action, "Enter alone goes back");
+    panel_ask(&d);
+    panel_key(&d, 15);
+    panel_key(&d, 1);
+    check(!d.asking && !d.action, "Esc goes back whatever is selected");
+    panel_ask(&d);
+    panel_key(&d, 106);
+    panel_key(&d, 28);
+    check(!d.asking && d.action == DISCARD, "the keyboard can choose to exit");
+    d.action = 0;
+    panel_ask(&d);
+    click_at(&d, 20, 400);
+    check(d.asking && !d.action, "a click beside the question does nothing");
+    click_at(&d, 100, 260);
+    check(!d.asking && !d.action, "a click can go back");
+    panel_ask(&d);
+    click_at(&d, 340, 260);
+    check(!d.asking && d.action == DISCARD, "a click can exit");
     desktop_destroy(&d);
 }
 
@@ -2641,6 +2710,7 @@ int main(int argc, char **argv)
     test_files();
     test_pad();
     test_pad_overflow();
+    test_unsaved();
     test_pad_save();
     test_scanout();
     test_surface();

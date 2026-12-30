@@ -101,7 +101,8 @@ static int client_loop(const struct application *app)
                 ui_focus_ring(&s, &b);
         }
         struct message commit = {editor ? FIELD_COMMIT : COMMIT, serial, writable,
-                                 editor ? fields_selection(editor) :
+                                 editor ? fields_selection(editor) |
+                                          (app->frame == pad_frame && pad_unsaved() ? UNSAVED : 0) :
                                  app->frame == counter_frame ? state : 0};
         if (files)
             commit = (struct message){FILES_COMMIT, serial, writable, applied};

@@ -109,6 +109,17 @@ static void start_app(struct desktop *d, struct peer *peers, struct automation *
     (void)fputs("slopgfx: cannot open window\n", stderr);
 }
 
+/* 0 when the desktop can end now. Otherwise it asks first. */
+static int stays(struct desktop *d, const struct peer peers[WINDOWS])
+{
+    for (unsigned i = 0; i < WINDOWS; i++)
+        if (peer_unsaved(&peers[i])) {
+            panel_ask(d);
+            return 1;
+        }
+    return 0;
+}
+
 static int interact(struct desktop *d, int parent, struct input *in,
                     struct peer peers[WINDOWS], struct automation *ui, const struct session *session)
 {
@@ -217,12 +228,16 @@ static int interact(struct desktop *d, int parent, struct input *in,
                     peer_press(&peers[d->pressed-1], d->local_x, d->local_y))
                     disconnect(d, peers, d->pressed);
             } else {
-                if (e.value == 1 && e.code == 60)
-                    return 0;
                 if (e.value == 1 && e.code == 66)
                     ui_revoke(ui);
-                if (e.value == 2 && d->menu)
+                if (e.value == 2 && (d->menu || d->asking))
                     continue;
+                if (e.value == 1 && !d->asking &&
+                    (e.code == 60 || (e.code == 14 && (alt || (mods & ALTGR)) && (mods & CTRL_MASK)))) {
+                    if (!stays(d, peers))
+                        return 0;
+                    continue;
+                }
                 if (e.value == 1 && panel_key(d, e.code))
                     goto action;
                 unsigned focus = desktop_focus(d);
@@ -236,8 +251,6 @@ static int interact(struct desktop *d, int parent, struct input *in,
                     disconnect(d, peers, focus);
                 if (e.value == 2)
                     continue;
-                if (e.code == 1)
-                    return 0;
                 if (alt && e.code == 20 && !d->grab)
                     start_app(d, peers, ui, app_find("terminal"));
                 if (alt && e.code == 67)
@@ -259,7 +272,7 @@ action:
             if (d->action) {
                 unsigned row = d->action;
                 d->action = 0;
-                if (row == MENU_EXIT)
+                if (row == DISCARD || (row == MENU_EXIT && !stays(d, peers)))
                     return 0;
                 if (row <= APP_COUNT)
                     start_app(d, peers, ui, &catalogue[row-1]);

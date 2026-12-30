@@ -714,3 +714,18 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 - **Choice:** F2 ends the desktop or the viewer and leaves tty1 active, always. The menu has one row
   less, and "Exit desktop" names the key and where it goes. Whoever wants another console can
   press Alt-F2 there.
+
+## slopgfx-006 — Esc belongs to the window, and unsaved text is asked about
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. **The owners may prefer another
+  key.** It is in one place, `interact()` in `seat.c`, and in the row of the menu.
+- **Problem:** people press Esc by habit. One press ended the desktop with all windows, also with an
+  unsaved note.
+- **Choice:** Esc goes to the window in front. The terminal passes it to its program. The desktop ends with
+  "Exit desktop" in the menu, F2 or Ctrl-Alt-Backspace. All three can be used without a mouse.
+- **Unsaved text:** each frame of SlopPad says whether its text is saved. If it is not, or if a key is still
+  on its way to SlopPad, the desktop asks. The answer that loses nothing is selected, so Enter twice
+  by habit is harmless. While the question is open, no key reaches a window.
+- **Not covered:** closing only the window of SlopPad, a stop from outside (a signal or a change of the
+  console), and what a program in the terminal has not saved.
+- Esc still leaves the image viewer, the benchmark and the login, where it loses nothing.

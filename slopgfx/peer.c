@@ -186,6 +186,11 @@ int peer_close(struct peer *p, int64_t now)
     return next_request(p);
 }
 
+int peer_unsaved(const struct peer *p)
+{
+    return p->fd >= 0 && p->pad && (p->unsaved || p->waiting || p->queued);
+}
+
 int peer_resizing(const struct peer *p)
 {
     return p->configuring || p->wanted_w != p->width || p->wanted_h != p->height;
@@ -270,6 +275,9 @@ int peer_dispatch(struct peer *p, struct desktop *d, unsigned id)
         p->readable = 1;
         return next_request(p);
     }
+    int unsaved = p->pad && (m.y & UNSAVED);
+    if (unsaved)
+        m.y &= ~UNSAVED;
     unsigned commit = p->files ? FILES_COMMIT : p->fields ? FIELD_COMMIT : COMMIT;
     if (!p->waiting || m.op != commit || m.serial != p->serial || (p->pad && m.y >> 20) ||
         m.x != p->writable || (p->fields ? fields_copy(&text, m.y, NULL) :
@@ -291,6 +299,7 @@ int peer_dispatch(struct peer *p, struct desktop *d, unsigned id)
         if (p->fields) {
             p->text = text;
             p->selection = m.y;
+            p->unsaved = unsaved;
         } else {
             if (p->files)
                 p->text = text;

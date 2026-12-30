@@ -15,6 +15,7 @@ struct pad {
 
 void pad_event(struct pad *p, struct fields *f, struct message m);
 void pad_save(struct pad *p, const char *dir);
+int pad_unsaved(void);
 int pad_frame(struct gfx_surface *s, struct message m, unsigned *state);
 
 #endif

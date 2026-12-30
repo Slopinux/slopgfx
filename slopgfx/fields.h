@@ -11,6 +11,7 @@ struct fields {
 
 /* Two ten-bit offsets and the row, as one number of a commit. */
 #define SELECTION(row, hi, lo) ((row)<<20 | (hi)<<10 | (lo))
+#define UNSAVED (1U<<21) /* only in a commit of SlopPad */
 int field_decode(uint16_t *out, const char *input);
 int field_valid(const uint16_t *line);
 unsigned fields_selection(const struct fields *f);

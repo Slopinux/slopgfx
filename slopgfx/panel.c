@@ -5,7 +5,8 @@
 #include <string.h>
 
 enum { APPS = 120, MENU_W = 272, ROW = 40, HEADER = 36,
-       MENU_H = HEADER + MENU_EXIT*ROW + 4 };
+       MENU_H = HEADER + MENU_EXIT*ROW + 4,
+       ASK_W = 480, ASK_H = 132, ANSWER_W = 220 };
 
 static struct gfx_surface surface(struct plane p)
 {
@@ -108,9 +109,39 @@ static int full(const struct desktop *d)
     return 1;
 }
 
+static struct region question(const struct desktop *d)
+{
+    int x = (d->display.width-ASK_W)/2, y = (d->display.height-ASK_H)/2;
+    return (struct region){x, y, x+ASK_W, y+ASK_H};
+}
+
+static void answer(struct desktop *d, unsigned asking)
+{
+    d->asking = asking;
+    scene_damage(&d->scene, question(d));
+}
+
+static void draw_question(const struct desktop *d)
+{
+    static const char *const answers[] = {"Go back", "Exit anyway"};
+    struct gfx_surface s = surface(d->scene.output);
+    struct region r = question(d);
+    gfx_fill_rect(&s, r.left, r.top, ASK_W, ASK_H, 0xfcd373);
+    gfx_fill_rect(&s, r.left+2, r.top+2, ASK_W-4, ASK_H-4, 0x14233b);
+    text(&s, r.left+16, r.top+16, "SlopPad has unsaved text.", 2);
+    text(&s, r.left+16, r.top+44, "Tab: choose   Enter: do it   Esc: go back   Ctrl+S saves in SlopPad", 1);
+    for (int i = 0; i < 2; i++) {
+        int x = r.left+16+i*(ANSWER_W+8), y = r.top+72;
+        gfx_fill_rect(&s, x, y, ANSWER_W, ROW, d->asking == (unsigned)i+1 ? 0x087f85 : 0x344968);
+        text(&s, x+16, y+13, answers[i], 2);
+    }
+}
+
 void desktop_compose(struct desktop *d)
 {
     scene_render(&d->scene);
+    if (d->asking)
+        draw_question(d);
     if (!d->menu)
         return;
     struct gfx_surface s = surface(d->scene.output);
@@ -156,8 +187,29 @@ static void choose(struct desktop *d, unsigned row)
     d->action = row;
 }
 
+void panel_ask(struct desktop *d)
+{
+    d->grab = 0;
+    select_row(d, 0);
+    answer(d, ASK_STAY);
+}
+
+/* Returns 1: nothing else gets the key while the question is open. */
+static int ask_key(struct desktop *d, unsigned code)
+{
+    if (code == 15 || code == 105 || code == 106)
+        answer(d, d->asking == ASK_STAY ? ASK_DISCARD : ASK_STAY);
+    if (code == 28 && d->asking == ASK_DISCARD)
+        d->action = DISCARD;
+    if (code == 1 || code == 28)
+        answer(d, 0);
+    return 1;
+}
+
 int panel_key(struct desktop *d, unsigned code)
 {
+    if (d->asking)
+        return ask_key(d, code);
     if (code == 59) {
         select_row(d, d->menu ? 0 : 1);
         return 1;
@@ -177,6 +229,17 @@ int panel_key(struct desktop *d, unsigned code)
 
 int panel_click(struct desktop *d)
 {
+    if (d->asking) {
+        struct region r = question(d);
+        int left = d->x-r.left-16, top = d->y-r.top-72;
+        if (top >= 0 && top < ROW && left >= 0 && left%(ANSWER_W+8) < ANSWER_W &&
+            left/(ANSWER_W+8) < 2) {
+            if (left/(ANSWER_W+8))
+                d->action = DISCARD;
+            answer(d, 0);
+        }
+        return 1;
+    }
     int x = d->x-origin(d), y = d->y-BAR-HEADER;
     if (d->menu) {
         unsigned row = x >= 0 && x < MENU_W && y >= 0 && y < MENU_EXIT*ROW ?

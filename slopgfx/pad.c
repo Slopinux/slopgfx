@@ -193,10 +193,17 @@ void pad_save(struct pad *p, const char *dir)
     memcpy(p->status+6, name, strlen(name)+1);
 }
 
+/* Each client runs in its own process. */
+static struct pad p;
+
+int pad_unsaved(void)
+{
+    return p.dirty != 0;
+}
+
 int pad_frame(struct gfx_surface *s, struct message m, unsigned *state)
 {
     (void)state;
-    static struct pad p;
     struct fields *f = fields_client();
     unsigned rows = (s->height-TOP-22)/STEP, cols = (s->width-LEFT-6)/CELL_W;
     struct ui_button save = {NULL, "Save copy", 6, 4, 124, 26, 0x087f85, 0xffffff, 2, 1};

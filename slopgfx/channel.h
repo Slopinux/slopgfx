@@ -36,7 +36,7 @@ struct peer {
     pid_t pid;
     const uint32_t *pixels[2];
     uint32_t front_serial, snapshot;
-    int counter, fields, files, pad;
+    int counter, fields, files, pad, unsaved;
     struct desktop *owner;
     unsigned window, selection;
     struct field_text text;
@@ -60,6 +60,8 @@ int peer_close(struct peer *p, int64_t now);
 int peer_closing(const struct peer *p);
 int peer_press(struct peer *p, unsigned x, unsigned y);
 int peer_resize(struct peer *p, unsigned width, unsigned height);
+/* Text would be lost: in the last frame, or on its way there. */
+int peer_unsaved(const struct peer *p);
 int peer_resizing(const struct peer *p);
 int peer_activate(struct peer *p);
 int peer_key(struct peer *p, unsigned code, unsigned mods);
