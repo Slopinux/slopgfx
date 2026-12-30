@@ -65,7 +65,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   WM1–WM3 exercise hidden resize commits, restoration, taskbar clicks at
   640 pixels with a script grant, window limits, menu input and slot reuse.
   Text Fields checks cover ordered keys and discarded clicks during resize,
-  End/Home caret pixels and mouse placement on a scrolled 64-cell line at
+  End/Home caret pixels and mouse placement on a scrolled full line at
   356 pixels, stale SET rejection before dispatch and stderr from `slopui get`
   for controls belonging to the other app.
   Terminal cases cover split and malformed UTF-8, Polish glyph pixels, styled
@@ -148,7 +148,8 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   password must end in "login failed" without a client; ending the session
   must end a hanging `login-verify`.
   Kill the supervisor last and verify both descendants exit without input.
-  Exercise SlopPad split/join, rejected typing and paste, unchanged saves,
+  Exercise SlopPad split/join, typing and pasting beyond a full line at its end and in its middle,
+  a full note, unchanged saves,
   name exhaustion and cleanup after a one-byte RLIMIT_FSIZE on the host.
   In QEMU set a Polish line by script, type another, hold Ctrl+S for
   1.4 seconds, save again, edit and save. Read both UTF-8 copies back
@@ -158,7 +159,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   Host checks cover invalid paths, wrong target and mismatched commits.
   Both graphics host suites also run `tests/slopgfx/files.py` in a private
   scratch directory. Check ordering, symlinks, failed navigation, deleted
-  ancestors and the 64-cell and 512-entry boundaries. Run as a non-root
+  ancestors and the boundaries of 1000 cells and 512 entries. Run as a non-root
   user to exercise traversal through a search-only parent.
   Run `/etc/slop/fields.sl`, verify both Polish text values, caret and
   selection pixels, cut/paste, replacement and read-only rejection. Host

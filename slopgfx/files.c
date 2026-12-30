@@ -18,7 +18,7 @@
 
 enum { MAX_ITEMS = 512, BYTES = 2*TEXT_LIMIT+1, TOP = 40, ROW = 22 };
 struct item {
-    char name[BYTES];
+    char name[256]; /* as in struct dirent */
     unsigned type;
     off_t size;
 };

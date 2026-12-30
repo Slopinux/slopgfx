@@ -36,12 +36,21 @@ static void changed(struct pad *p)
     p->status[0] = 0;
 }
 
+/* Say so if the note has no room for that many more lines. */
+_Static_assert(PAD_LINES == 128, "the notice names the limit");
+static int full(struct pad *p, unsigned lines)
+{
+    if (p->count+lines <= PAD_LINES)
+        return 0;
+    memcpy(p->status, "Line limit: not added", sizeof "Line limit: not added");
+    p->notice = PAD_FULL;
+    return 1;
+}
+
 static void split(struct pad *p, struct fields *f)
 {
-    if (p->count == PAD_LINES) {
-        memcpy(p->status, "Line limit", sizeof "Line limit");
+    if (full(p, 1))
         return;
-    }
     unsigned a = f->anchor[0], b = f->cursor[0];
     unsigned lo = a < b ? a : b, hi = a < b ? b : a;
     unsigned i = p->row;
@@ -53,6 +62,25 @@ static void split(struct pad *p, struct fields *f)
     p->count++;
     move_to(p, f, i+1, 0);
     changed(p);
+}
+
+/* The line has no room for what is typed or pasted. Break it at the caret, so that the text goes
+ * on: at the end of the first part, at the start of the rest, or in a line between them. */
+static void overflow(struct pad *p, struct fields *f, struct message m)
+{
+    unsigned a = f->anchor[0], b = f->cursor[0];
+    unsigned head = a < b ? a : b, tail = cells(p->lines[p->row]) - (a < b ? b : a);
+    unsigned add = (m.y & CTRL_MASK) ? cells(f->clip) : 1;
+    int between = head+add > TEXT_LIMIT && tail+add > TEXT_LIMIT;
+    if (full(p, 1+between))
+        return;
+    split(p, f);
+    if (between)
+        split(p, f);
+    if (between || head+add <= TEXT_LIMIT)
+        move_to(p, f, p->row-1, TEXT_LIMIT);
+    (void)fields_event(f, m); /* It fits now. */
+    p->notice = PAD_WENT_ON;
 }
 
 static void join(struct pad *p, struct fields *f, unsigned i)
@@ -98,13 +126,16 @@ void pad_event(struct pad *p, struct fields *f, struct message m)
             join(p, f, p->row);
         } else {
             if (fields_event(f, m))
-                memcpy(p->status, "Line too long", sizeof "Line too long");
+                overflow(p, f, m);
+            line = p->lines[p->row];
             if (memcmp(line, f->text.line[0], sizeof p->lines[0])) {
                 memcpy(line, f->text.line[0], sizeof p->lines[0]);
                 changed(p);
             }
         }
     }
+    if (p->count < PAD_LINES && p->notice == PAD_FULL)
+        p->notice = PAD_QUIET;
     char number[8];
     if (snprintf(number, sizeof number, "%u", p->row+1) > 0)
         field_decode(f->text.line[1], number);
@@ -154,6 +185,8 @@ void pad_save(struct pad *p, const char *dir)
         return;
     }
     p->dirty = 0;
+    if (p->notice == PAD_WENT_ON)
+        p->notice = PAD_QUIET;
     p->saved_count = p->count;
     memcpy(p->saved, p->lines, p->count*sizeof p->lines[0]);
     memcpy(p->status, "Saved ", 6);
@@ -181,6 +214,9 @@ int pad_frame(struct gfx_surface *s, struct message m, unsigned *state)
     gfx_fill(s, 0x192640);
     ui_draw_button(s, &save);
     gfx_draw_text(s, &gfx_font_5x7, p.dirty ? "Unsaved" : "SlopPad", 144, 10, 0xffffff, 2);
+    if (p.notice)
+        gfx_draw_text(s, &gfx_font_5x7, p.notice == PAD_FULL ? "Note full: 128 lines" :
+                      "Went on in next line", 232, 14, 0xfcd373, 1);
     gfx_fill_rect(s, LEFT-4, TOP, s->width-LEFT, rows*STEP, 0x0b162b);
     for (unsigned i = p.top; i < p.count && i-p.top < rows; i++) {
         unsigned y = TOP+(i-p.top)*STEP;

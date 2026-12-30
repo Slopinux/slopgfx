@@ -687,3 +687,19 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 - **The lights do not follow.** To switch one, a program must write to the device, and whoever may
   write can also send keys as if somebody typed them, later also to the root console. The
   renderer does not get that right for a light.
+
+## slopgfx-004 — A line has 1000 characters, and longer text goes on in the next line
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces the 64 cells of
+  D-210 to D-213.
+- **Problem:** SlopPad threw away what was typed after 64 characters, and the message disappeared
+  at the next key.
+- **Choice:** one limit for a line everywhere, `TEXT_LIMIT` in `channel.h`: SlopPad, Text Fields, the
+  clipboard, the paths of SlopFiles and `slopui`. So `pad/main/line` still reads and sets a whole line,
+  and what one window copies fits in the other. A message with text has 4028 bytes. The
+  offsets of a selection have ten bits each, which allows up to 1023.
+- **More than a line:** SlopPad breaks the line at the caret and puts the text at the end of the first
+  part, at the start of the rest, or in a line of its own between them. It does this in one
+  step or, if the note has not enough lines left, not at all.
+- **Alternative:** wrapping at the edge of the window. Then a line of the file is not a line of the
+  screen, and moving, clicking and `pad/main/number` need another model. That can come later.

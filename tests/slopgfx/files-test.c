@@ -30,14 +30,21 @@ void test_directories(void (*check)(int, const char *))
               "a search-only directory permits traversal but not listing");
     else
         (void)printf("SlopFiles: SKIP search-only permissions as root\n");
-    check(!set_text(0, "/z") && list->count == 2, "load long child names");
+    char deep[TEXT_LIMIT] = "/z";
+    unsigned end = 2;
+    for (unsigned i = 0; i < 4; i++) {
+        deep[end++] = '/';
+        for (unsigned j = 0; j < 200; j++)
+            deep[end++] = 'y';
+    }
+    check(!set_text(0, deep) && list->count == 2, "load long child names");
     navigate(28, 1);
     check(strlen(path) == TEXT_LIMIT && !files_action(FILES_UP),
-          "Enter accepts exactly 64 cells");
+          "Enter accepts a path up to the limit");
     navigate(107, 1);
     navigate(28, 1);
-    check(notice && !strcmp(notice, "Path too long") && !strcmp(path, "/z"),
-          "Enter reports a 65-cell path without leaving the folder");
+    check(notice && !strcmp(notice, "Path too long") && !strcmp(path, deep),
+          "Enter reports a path that is too long without leaving the folder");
     check(!set_text(0, "/many") && list->count == 512 && !list->skipped,
           "512 entries fit without truncation");
     check(!mkdir("many/extra", 0700) && !files_action(FILES_REFRESH) &&

@@ -14,8 +14,10 @@ with tempfile.TemporaryDirectory(dir=binary.parent) as tmp:
     (root / "search").chmod(0o111)
     (root / "a").write_bytes(b"abc")
     (root / "link").symlink_to("b")
-    for length in (61, 62):
-        (root / "z" / ("x" * length)).mkdir()
+    # The longest path that SlopFiles shows has 1000 cells (TEXT_LIMIT).
+    deep = "/".join(["z", *["y" * 200] * 4])
+    for length in (1000, 1001):
+        (root / deep / ("x" * (length - len(f"/{deep}/")))).mkdir(parents=True)
     for i in range(512):
         (root / "many" / str(i)).touch()
     subprocess.run([binary, "--files"], cwd=root, check=True)

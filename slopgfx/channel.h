@@ -21,7 +21,7 @@ enum {
     FILES_UP, FILES_REFRESH, UI_UP, UI_REFRESH,
     BUTTON_TAB, TERM_KEY, TERM_READY, TERM_READ, TERM_SCROLL
 };
-enum { TEXT_LIMIT = 64 };
+enum { TEXT_LIMIT = 1000 };
 struct field_text { uint16_t line[2][TEXT_LIMIT+1]; };
 struct message { uint32_t op, serial, x, y; };
 

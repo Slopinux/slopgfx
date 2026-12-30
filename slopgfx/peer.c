@@ -271,7 +271,7 @@ int peer_dispatch(struct peer *p, struct desktop *d, unsigned id)
         return next_request(p);
     }
     unsigned commit = p->files ? FILES_COMMIT : p->fields ? FIELD_COMMIT : COMMIT;
-    if (!p->waiting || m.op != commit || m.serial != p->serial || (p->pad && m.y >> 14) ||
+    if (!p->waiting || m.op != commit || m.serial != p->serial || (p->pad && m.y >> 20) ||
         m.x != p->writable || (p->fields ? fields_copy(&text, m.y, NULL) :
                                p->files ? m.y > 1 : !p->counter && m.y))
         return -1;

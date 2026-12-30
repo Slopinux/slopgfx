@@ -321,8 +321,11 @@ the same text again reports **No changes**. If all 100 names for the PID
 are taken, the footer says **No free save names**. A failed write or close
 triggers cleanup; **Partial copy left** means cleanup also failed.
 Files are UTF-8 with a newline after every line. The note holds 128 lines
-of 64 cells using the Text Fields alphabet. **Line too long** means the
-entire insertion, paste or join was rejected.
+of 1000 characters from the Text Fields alphabet. The window shows the part around the caret. If
+you type or paste more than a line holds, the text goes on in the next line, and **Went on in
+next line** stays beside the title until you save. In a note with 128 lines, what does not
+fit is refused, and **Note full: 128 lines** stays until you join or remove a line. **Line too
+long** means that two lines are too long to be joined.
 There is no reopen operation or save prompt. Closing discards unsaved
 edits; `/tmp` is temporary and copies do not survive a fresh boot.
 
@@ -354,7 +357,7 @@ This version browses metadata only. It never follows symbolic links.
 Intermediate folders require search permission. If the current folder
 and its parent disappear, Up and Backspace keep trying ancestors through `/`.
 Paths must be absolute, with no `.` or `..` components or extra slashes.
-Names and paths use the Text Fields repertoire and limit of 64 cells.
+Names and paths use the Text Fields repertoire. A path has at most 1000 characters.
 `partial` means the folder exceeded 512 entries, a name was unsupported
 or metadata could not be read. Resize the window to see more of a long name.
 
@@ -395,7 +398,7 @@ before pasting. If it stalls past the one-second close deadline, the pending
 copy or cut can be lost. Leaving the desktop clears the clipboard. The terminal
 and `slopui` have no direct clipboard commands.
 
-Each line holds up to 64 cells: printable ASCII, Latin-1 U+00A0–00FF and
+Each line holds up to 1000 cells: printable ASCII, Latin-1 U+00A0–00FF and
 Polish letters (Right Alt on the US layout). Long lines scroll horizontally.
 Pasting too much preserves the original selection. Script input outside this
 range or over the limit returns status 2. Use `""` to empty a line.

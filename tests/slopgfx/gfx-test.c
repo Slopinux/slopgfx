@@ -1092,7 +1092,7 @@ static void test_channel(void)
             queued &= !peer_key(&src, 47, LEFT_CTRL) && !peer_close(&src, 25);
         desktop_cycle(&d);
         check(queued && desktop_focus(&d) != src.window && d.clipboard[0] == 'O' &&
-              !channel_write(pair[1], (struct message){FIELD_COMMIT,1,0,3<<7}, &text) &&
+              !channel_write(pair[1], (struct message){FIELD_COMMIT,1,0,SELECTION(0,3,0)}, &text) &&
               !peer_dispatch(&src, &d, src.window) &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) &&
               (closing ? m.op == CLOSE && peer_closing(&src) :
@@ -1111,7 +1111,7 @@ static void test_channel(void)
               !peer_dispatch(&src, &d, src.window) && !peer_closing(&src) && src.waiting &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) && m.op == FIELD_KEY && m.x == 30 &&
               d.clipboard[0] == 'O' &&
-              !channel_write(pair[1], (struct message){FIELD_COMMIT,2,1,3<<7}, &text) &&
+              !channel_write(pair[1], (struct message){FIELD_COMMIT,2,1,SELECTION(0,3,0)}, &text) &&
               !peer_dispatch(&src, &d, src.window) && peer_closing(&src) && src.close_by == 1025 &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) && m.op == RELEASE &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) && m.op == CLOSE && m.serial == 3 &&
@@ -1642,10 +1642,10 @@ static void test_fields(void)
     edit(&f, 102, 0);
     edit(&f, 107, 0);
     fields_draw(&f, &surface);
-    check(f.cursor[1] == 64 && f.start[1] == 40 && pixels[102][312] == 0x41e0b0,
+    check(f.cursor[1] == TEXT_LIMIT && f.start[1] == TEXT_LIMIT-24 && pixels[102][312] == 0x41e0b0,
           "End scrolls the full line to expose the caret in the last cell");
     fields_event(&f, (struct message){PRESS,1,60,106});
-    check(f.cursor[1] == 43 && f.anchor[1] == 43,
+    check(f.cursor[1] == TEXT_LIMIT-21 && f.anchor[1] == TEXT_LIMIT-21,
           "click three cells into the scrolled line includes the hidden prefix");
     edit(&f, 102, 0);
     fields_draw(&f, &surface);
@@ -1661,10 +1661,14 @@ static void test_fields(void)
     edit(&f, 14, 0);
     check(!f.text.line[1][TEXT_LIMIT-2] && field_valid(f.text.line[1]),
           "Delete and Backspace clear removed cells");
+    char longer[TEXT_LIMIT+2];
+    memset(longer, 'a', TEXT_LIMIT+1);
+    longer[TEXT_LIMIT+1] = 0;
+    check(!field_decode(line, longer+1) && field_decode(line, longer),
+          "a field takes text up to its limit and no longer one");
     check(field_decode(line, "a\nb") && field_decode(line, "\xc0\xaf") &&
-          field_decode(line, "\xc5") && field_decode(line, "😀") &&
-          field_decode(line, "01234567890123456789012345678901234567890123456789012345678901234"),
-          "reject controls, malformed UTF-8, unsupported scalars and overlong text");
+          field_decode(line, "\xc5") && field_decode(line, "😀"),
+          "reject controls, malformed UTF-8 and unsupported scalars");
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair)) {
         check(0, "field channel");
@@ -1692,8 +1696,8 @@ static void test_fields(void)
           m.op == FIELD_KEY && m.x == 46 && d.clipboard[0] == 0x141 &&
           d.clipboard[3] == 0x17a && !d.clipboard[4],
           "Ctrl+C publishes just the reverse selection in the focused window");
-    check(fields_copy(&p.text, 2<<14, d.clipboard) < 0 &&
-          fields_copy(&p.text, 10<<7, d.clipboard) < 0 &&
+    check(fields_copy(&p.text, SELECTION(2,0,0), d.clipboard) < 0 &&
+          fields_copy(&p.text, SELECTION(0,10,0), d.clipboard) < 0 &&
           fields_copy(&p.text, 1, d.clipboard) < 0 &&
           !fields_copy(&p.text, 0, d.clipboard) && d.clipboard[0] == 0x141,
           "bad offsets, unknown rows and empty selections cannot replace clipboard");
@@ -1703,7 +1707,7 @@ static void test_fields(void)
           m.op == FIELD_KEY && !m.x && !m.y,
           "a paste dispatched after focus loss carries neither text nor shortcut");
     p.waiting = 0;
-    p.selection = (1<<14) | (1<<7);
+    p.selection = SELECTION(1,1,0);
     check(!peer_key(&p, 45, LEFT_CTRL) && !channel_read(pair[1], &m, MSG_DONTWAIT) &&
           m.op == FIELD_KEY && !m.x && !m.y && d.clipboard[0] == 0x141,
           "a cut dispatched after focus loss leaves the clipboard and selection alone");
@@ -1752,14 +1756,67 @@ static void test_pad(void)
     p.status[0] = 0;
     p.dirty = 0;
     pad_event(&p, &f, (struct message){FIELD_KEY,12,48,0});
-    check(!strcmp(p.status, "Line too long") && !p.dirty && !f.cursor[0],
-          "SlopPad reports a rejected 65th cell");
-    pad_event(&p, &f, (struct message){FIELD_KEY,13,106,LEFT_SHIFT});
-    field_decode(f.clip, "ab");
-    p.status[0] = 0;
-    pad_event(&p, &f, (struct message){FIELD_KEY,14,47,LEFT_CTRL});
-    check(!strcmp(p.status, "Line too long") && !p.dirty && f.cursor[0] == 1 &&
-          !f.anchor[0], "SlopPad reports oversize paste and keeps selection");
+    check(p.status[0] && p.notice == PAD_FULL && !p.dirty && !f.cursor[0] && p.count == PAD_LINES &&
+          p.lines[p.row][TEXT_LIMIT-1] == 'a' && p.lines[p.row+1][0] == 0x17a,
+          "a full note refuses a letter, says so and changes nothing");
+    pad_event(&p, &f, (struct message){FIELD_KEY,13,103,0});
+    pad_event(&p, &f, (struct message){FIELD_KEY,14,48,0});
+    check(!p.status[0] && p.notice == PAD_FULL, "typing elsewhere does not hide that the note is full");
+    pad_event(&p, &f, (struct message){FIELD_KEY,15,14,0});
+    pad_event(&p, &f, (struct message){FIELD_KEY,16,14,0});
+    check(p.count == PAD_LINES-1 && !p.notice, "a note with room again says nothing");
+}
+
+static void letters(struct pad *p, struct fields *f, unsigned code, unsigned n)
+{
+    while (n--)
+        pad_event(p, f, (struct message){FIELD_KEY,1,code,0});
+}
+
+static unsigned line_length(const struct pad *p, unsigned row)
+{
+    unsigned n = 0;
+    while (n < TEXT_LIMIT && p->lines[row][n])
+        n++;
+    return n;
+}
+
+/* Nothing that is typed or pasted into a full line may be lost. */
+static void test_pad_overflow(void)
+{
+    static struct pad p;
+    static struct fields f;
+    letters(&p, &f, 30, 200);
+    check(p.count == 1 && line_length(&p, 0) == 200 && !p.notice, "a line holds a whole paragraph");
+    letters(&p, &f, 30, TEXT_LIMIT-200);
+    check(p.count == 1 && !p.notice, "a line can be filled to its limit");
+    letters(&p, &f, 48, 3);
+    check(p.count == 2 && p.row == 1 && line_length(&p, 0) == TEXT_LIMIT &&
+          p.lines[1][0] == 'b' && line_length(&p, 1) == 3 && p.notice == PAD_WENT_ON &&
+          f.text.line[1][0] == '2', "typing goes on in the next line, and the notice stays");
+    /* In the middle of the full line. */
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,103,0});
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,102,0});
+    letters(&p, &f, 106, 2);
+    letters(&p, &f, 46, 2);
+    check(p.count == 3 && p.row == 0 && line_length(&p, 0) == 4 && p.lines[0][3] == 'c' &&
+          f.cursor[0] == 4 && line_length(&p, 1) == TEXT_LIMIT-2 && p.lines[2][0] == 'b',
+          "a letter in the middle of a full line moves the rest down");
+    /* Two half lines and a paste that fits in neither. */
+    memset(&p, 0, sizeof p);
+    memset(&f, 0, sizeof f);
+    letters(&p, &f, 30, 600);
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,102,0});
+    letters(&p, &f, 106, 300);
+    for (unsigned i = 0; i < TEXT_LIMIT; i++)
+        f.clip[i] = 'z';
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,47,LEFT_CTRL});
+    check(p.count == 3 && p.row == 1 && line_length(&p, 0) == 300 && f.cursor[0] == TEXT_LIMIT &&
+          line_length(&p, 1) == TEXT_LIMIT && p.lines[1][0] == 'z' && line_length(&p, 2) == 300,
+          "a long paste gets a line of its own");
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,47,LEFT_CTRL});
+    check(p.count == 4 && p.row == 2 && line_length(&p, 2) == TEXT_LIMIT && line_length(&p, 3) == 300,
+          "a paste at the end of a full line needs one line more");
 }
 
 static void test_pad_save(void)
@@ -2582,6 +2639,7 @@ int main(int argc, char **argv)
     test_fields();
     test_files();
     test_pad();
+    test_pad_overflow();
     test_pad_save();
     test_scanout();
     test_surface();
