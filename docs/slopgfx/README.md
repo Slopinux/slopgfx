@@ -20,7 +20,7 @@ slopgfx desktop [--kms] [--observe|--control N SCRIPT] [APP [APP]]
 slopgfx bench [--kms]
 ```
 
-- `info` reports the visible resolution, bits per pixel and stride of `/dev/fb0`.
+- `info` reports the visible resolution, bits per pixel and stride of the screen.
 - `mode` prints whether the active VT is in `KD_TEXT` or `KD_GRAPHICS`.
 - `clear` fills the visible screen with a packed 24-bit RGB colour. `--hold` keeps
   the VT in graphics mode for the given seconds (bounded to 3600) before restoring
@@ -74,8 +74,7 @@ and XRGB fb0 (640×480 through 4096×2160), like the desktop but without a mouse
 | Arrows | Move the viewport by one eighth of the screen; hold to repeat |
 | Home | Centre without changing zoom |
 | `H` | Hide or show dimensions, zoom and controls |
-| Esc or `Q` | Exit to text mode |
-| F2 | Exit and switch to tty2 |
+| Esc, `Q` or F2 | Exit to text mode |
 
 Use `image` instead for a timed display. `view` accepts no `--hold`, `--fit`
 or `--scale` options.
@@ -98,14 +97,16 @@ slopgfx desktop --kms counter terminal
 
 Choose one or two names from `counter`, `palette`, `bars`, `terminal`, `fields`, `files` and `pad`. Repeating a name
 starts independent instances. Paths, unknown names and extra arguments
-exit 2 before taking the VT. Use Esc between sessions.
+exit 2 before taking the VT. Use F2 between sessions.
 
 ### Managing windows
 
 Click **Apps** at the top or press **F1**. Choose **Counter**, **Palette**,
 **Color Bars**, **slopsh**, **Text Fields**, **SlopFiles** or **SlopPad** with the mouse or Up/Down and Enter. Esc or an
-outside click dismisses the menu. **Switch to tty2** and **Exit desktop**
-end the session like F2 and Esc. Closing the last client leaves Apps available.
+outside click dismisses the menu. **Exit desktop**, F2 and Ctrl-Alt-Backspace end the
+session and go back to the text console from which it was started. If SlopPad has text that is
+not saved, the desktop asks first: Tab chooses, Enter does it, Esc goes back. Esc
+does not end the desktop. It goes to the window in front, like every other key. Closing the last client leaves Apps available.
 
 | Action | Mouse | Keyboard (left Alt) |
 |---|---|---|
@@ -122,17 +123,28 @@ Six live windows fit in a session, including hidden ones. Close one to free
 its number. Reusing the number starts a new process without the old script
 permission. At narrow widths the taskbar shows only the window numbers.
 
-`desktop` needs root, an active, free tty1 in text mode, an evdev keyboard
-and mouse, and XRGB8888 fb0 from 640x480 to 4096x2160. Drag with the left
+`desktop` needs root, an active, free tty1 in text mode, an evdev keyboard,
+a mouse or tablet, and XRGB8888 fb0 from 640x480 to 4096x2160. All keyboards, mice and tablets work
+together, up to 16 in all, also those that are plugged in later. The desktop goes on when
+one is pulled out, and releases the keys that were held on it. A 17th device is not used,
+and the desktop says so on stderr. What is typed on it goes nowhere.
+A tablet, such as QEMU's `usb-tablet`, puts the pointer at its own place on the whole screen.
+Its pen pressure is not used. A touchpad works only if the kernel shows it as a mouse.
+
+Caps Lock, Num Lock and the number pad work in all programs and in the login. Without Num Lock
+the pad moves: Home, arrows, Page Up. The desktop starts with the locks as the text
+console has them. **CAPS** and **NUM** beside Apps show what is on. The lights on the keyboard do not
+follow until you are back in the console, because the desktop may only read the keyboard.
+
+Drag with the left
 button on the title bar to move. Drag the white lower-right corner to
 resize between 360×220 and the space available down and right. The old
 frame stays visible until the client redraws. Click the square beside X
 or use left Alt-F10 to maximise the focused window below the panel. Repeat
 to restore its previous position and size. Each window remembers its own
 geometry. If you manually stretch a window to fill the whole work area,
-the toggle returns it to minimum size. Esc returns to text; F2
-restores tty1 and switches to tty2. Both
-exit 0. Setup or restoration failure exits 1. A terminating signal returns
+the toggle returns it to minimum size. F2 and Ctrl-Alt-Backspace return to the text
+console and exit 0. Setup or restoration failure exits 1. A terminating signal returns
 128 plus its number (including Ctrl-Z, 148) after the supervisor restores
 text mode. Killing the supervisor with SIGKILL prevents that cleanup.
 Left Alt-Tab changes windows. In Counter, **Tab** and **Shift+Tab** move
@@ -145,6 +157,9 @@ clears its selection and resuming leaves it unselected. **Polski**
 and **English** switch the labels without changing the count or pause
 state. The count wraps to zero after 1,073,741,823. In Palette, click a swatch or press Enter to cycle
 through six colours; the preview shows the selected RGB hex code.
+If a window cannot
+start, a box says why, and so does stderr. The usual reason is a system without `/dev/pts`,
+which the terminal needs. Close the box with Enter, Esc or a click.
 SIGTERM closes a client
 without closing its sibling. Click X or press left Alt-F4 to close the
 focused window. A client that fails to exit within one second is terminated.
@@ -152,11 +167,19 @@ While a window is busy drawing, the desktop keeps up to 16 pending inputs
 for it. Further clicks or keystrokes may be lost until space opens up.
 Filling the queue leaves the window open.
 
+The windows are the same program again: slopgfx starts itself through `/proc/self/exe`. So it
+works from `/bin` and from the profile of SPAM (`spam install slopgfx`), and an update while
+the desktop runs does not mix two versions.
+
+With two graphics cards everything is drawn on the one that shows the text console `tty1`,
+also with `--kms`. The other screen stays as it was. If no card shows the console, slopgfx
+takes the first one and says so.
+
 The first version supports 32 bpp truecolour only (QEMU's normal bochs-drm mode).
 Any other format is refused with `EOPNOTSUPP`. `slopgfx` must be root because the
 image's `/dev/fb0` is root-only; permissions and a `video` group are a later decision.
 The dedicated framebuffer image and Stage 10 Live ISO include `slopgfx`.
-On Live, press G at SlopBoot for a graphical terminal. Esc returns to
+On Live, press G at SlopBoot for a graphical terminal. F2 returns to
 the unauthenticated tty1 root console. The installer and installed disk
 do not include the desktop.
 
@@ -167,7 +190,7 @@ display to send keys to the focused window. Try `id -u`, `pwd`, `ls /bin`
 or `cat` followed by Ctrl-C. The new shell runs as uid 65534 with
 `PATH=/bin`, `HOME=/` and `TERM=slopterm`. It is independent of the
 root serial shell. `exit` or Ctrl-D at an empty prompt closes the window;
-Esc exits the desktop. `slopgfx desktop terminal terminal` opens two
+F2 exits the desktop. `slopgfx desktop terminal terminal` opens two
 separate PTYs. Use left Alt-Tab to switch between them.
 
 - A single window starts at 80×24 cells if space permits. With a sibling
@@ -175,7 +198,7 @@ separate PTYs. Use left Alt-Tab to switch between them.
   The terminal updates the PTY size, keeping the cursor line on shrink.
   Automatic wraps reflow across the screen and scrollback. Explicit newlines
   stay separate. Rows below the cursor can be lost when shrinking.
-- US keyboard, Shift, Ctrl, arrows, Home/End, Insert/Delete, Tab and
+- US keyboard with its number pad, Shift, Caps Lock, Ctrl, arrows, Home/End, Insert/Delete, Tab and
   Backspace. Shift-Page Up and Shift-Page Down browse up to 256 lines.
   Typing returns to live output. Desktop shortcuts remain reserved.
 - UTF-8 output with printable ASCII, Latin-1 Supplement (U+00A0–00FF),
@@ -271,7 +294,8 @@ at a console login before starting a graphical session.
 
 Enter moves from user to password, then submits. Tab switches fields
 and clears the password. Backspace removes one character. Use the US
-keyboard layout (printable ASCII, 27 username and 128 password bytes).
+keyboard layout (printable ASCII, 27 username and 128 password bytes). With Caps
+Lock the last line says so.
 The password is checked by [another program](#the-password-check); without a
 valid answer from it, login fails.
 An invalid login shows a generic error, delays and exits. Run the command
@@ -308,10 +332,13 @@ the same text again reports **No changes**. If all 100 names for the PID
 are taken, the footer says **No free save names**. A failed write or close
 triggers cleanup; **Partial copy left** means cleanup also failed.
 Files are UTF-8 with a newline after every line. The note holds 128 lines
-of 64 cells using the Text Fields alphabet. **Line too long** means the
-entire insertion, paste or join was rejected.
-There is no reopen operation or save prompt. Closing discards unsaved
-edits; `/tmp` is temporary and copies do not survive a fresh boot.
+of 1000 characters from the Text Fields alphabet. The window shows the part around the caret. If
+you type or paste more than a line holds, the text goes on in the next line, and **Went on in
+next line** stays beside the title until you save. In a note with 128 lines, what does not
+fit is refused, and **Note full: 128 lines** stays until you join or remove a line. **Line too
+long** means that two lines are too long to be joined.
+There is no reopen operation. Leaving the desktop asks about unsaved text, but closing just this
+window discards it; `/tmp` is temporary and copies do not survive a fresh boot.
 
 ```sh
 slopgfx desktop --control 1 'slopsh /etc/slop/pad.sl' pad
@@ -324,8 +351,8 @@ read-only. Saving requires keyboard or pointer input.
 ## SlopFiles
 
 Choose **Apps → SlopFiles** or run `slopgfx desktop files`. Each window
-starts at `/`. Click a row to select it; click an already selected folder
-to enter it. The bottom line shows the selection number, listing count
+starts at `/`. Click a row to select it; click it again, or
+double-click it, to enter a folder. The bottom line shows the selection number, listing count
 and size in bytes for a regular file.
 
 | Key | Action |
@@ -341,7 +368,7 @@ This version browses metadata only. It never follows symbolic links.
 Intermediate folders require search permission. If the current folder
 and its parent disappear, Up and Backspace keep trying ancestors through `/`.
 Paths must be absolute, with no `.` or `..` components or extra slashes.
-Names and paths use the Text Fields repertoire and limit of 64 cells.
+Names and paths use the Text Fields repertoire. A path has at most 1000 characters.
 `partial` means the folder exceeded 512 entries, a name was unsupported
 or metadata could not be read. Resize the window to see more of a long name.
 
@@ -382,7 +409,7 @@ before pasting. If it stalls past the one-second close deadline, the pending
 copy or cut can be lost. Leaving the desktop clears the clipboard. The terminal
 and `slopui` have no direct clipboard commands.
 
-Each line holds up to 64 cells: printable ASCII, Latin-1 U+00A0–00FF and
+Each line holds up to 1000 cells: printable ASCII, Latin-1 U+00A0–00FF and
 Polish letters (Right Alt on the US layout). Long lines scroll horizontally.
 Pasting too much preserves the original selection. Script input outside this
 range or over the limit returns status 2. Use `""` to empty a line.
@@ -477,7 +504,7 @@ can keep running as uid 65534 with the serial console open. Avoid background job
 on the active output. The console prints `KMS flip event received` on
 the first confirmed flip. Setup or first-submit failure explicitly falls
 back to unsynchronised fbdev. A lost event during operation ends the session
-instead of reusing a potentially busy buffer. Esc restores the original
+instead of reusing a potentially busy buffer. Leaving restores the original
 framebuffer and text console. Tested on QEMU bochs-drm, one active CRTC
 matching the fbdev mode. No mode or output selection.
 

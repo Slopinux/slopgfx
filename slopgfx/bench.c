@@ -17,14 +17,14 @@ static long now(int clock)
     return ts.tv_sec * NS + ts.tv_nsec;
 }
 
-static int until(long deadline, int parent, int keyboard)
+static int until(long deadline, int parent, struct input *in)
 {
     for (;;) {
         long t = now(CLOCK_MONOTONIC);
         if (t < 0)
             return -1;
         int ms = deadline > t ? (int)((deadline-t+999999)/1000000) : 0;
-        if (bench_cancelled(parent, keyboard, ms))
+        if (bench_cancelled(parent, in, ms))
             return -1;
         if (!ms)
             return 0;
@@ -46,7 +46,7 @@ static int distribution(const char *label, long samples[FRAMES])
                   samples[299]/1000, samples[569]/1000, samples[593]/1000);
 }
 
-static int drag(struct desktop *d, int parent, int keyboard)
+static int drag(struct desktop *d, int parent, struct input *in)
 {
     long compose[FRAMES], latency[FRAMES], completion[FRAMES];
     int w = d->display.width, h = d->display.height;
@@ -78,7 +78,7 @@ static int drag(struct desktop *d, int parent, int keyboard)
     size_t pixels = 0;
     int late = 0;
     for (long i = 0; i < FRAMES; i++) {
-        if (until(start+i*NS/HZ, parent, keyboard))
+        if (until(start+i*NS/HZ, parent, in))
             return 1;
         long input = now(CLOCK_MONOTONIC);
         /* Triangle path stays within the 640x480 minimum work area. */
@@ -108,7 +108,7 @@ static int drag(struct desktop *d, int parent, int keyboard)
         }
         late += end > start+(i+1)*NS/HZ;
     }
-    if (until(start+10L*NS, parent, keyboard))
+    if (until(start+10L*NS, parent, in))
         return 1;
     long end_cpu = now(CLOCK_PROCESS_CPUTIME_ID), finish = now(CLOCK_MONOTONIC);
     if (end_cpu < cpu || finish < start ||
@@ -123,7 +123,7 @@ static int drag(struct desktop *d, int parent, int keyboard)
     return 0;
 }
 
-int desktop_bench(struct desktop *d, struct peer peers[2], int parent, int keyboard)
+int desktop_bench(struct desktop *d, struct peer peers[2], int parent, struct input *in)
 {
     for (unsigned i = 0; i < 2; i++) {
         struct pollfd fd = {peers[i].fd, POLLIN, 0};
@@ -138,7 +138,7 @@ int desktop_bench(struct desktop *d, struct peer peers[2], int parent, int keybo
     void *storage = desktop_bench_layers(d);
     if (!storage)
         return 1;
-    int result = drag(d, parent, keyboard);
+    int result = drag(d, parent, in);
     memcpy(&d->scene, &initial, sizeof initial);
     free(storage);
     return result;

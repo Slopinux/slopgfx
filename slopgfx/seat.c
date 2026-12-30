@@ -1,5 +1,6 @@
-/* G4b, dedicated QEMU graphics image. The parent owns the VT, never the
- * evdev grabs. During login the prompt shares the renderer's grabs. */
+/* G4b, dedicated QEMU graphics image. The parent owns the VT and opens input devices
+ * (input.c), but keeps none of the evdev grabs. During login the prompt shares the
+ * renderer's grabs. */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -8,6 +9,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/signalfd.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -25,70 +27,32 @@ struct vt_mode {
     short release, acquire, force;
 };
 struct vt_state { unsigned short active, signal, state; };
-_Static_assert(sizeof(struct event) == 24 && sizeof(struct vt_mode) == 8, "seat ABI");
+_Static_assert(sizeof(struct vt_mode) == 8, "seat ABI");
 enum {
     VT_GETMODE = 0x5601, VT_SETMODE = 0x5602, VT_GETSTATE = 0x5603,
-    VT_RELDISP = 0x5605, VT_ACTIVATE = 0x5606, VT_WAITACTIVE = 0x5607,
-    EVIOCGRAB = 0x40044590, SWITCH = 2
+    VT_RELDISP = 0x5605
 };
 
-static int device(int mouse)
+static void cannot_open(struct desktop *d, const char *title, const char *why)
 {
-    for (int i = 0; i < 32; i++) {
-        char path[32];
-        unsigned char keys[64] = {0}, axes[4] = {0};
-        if (snprintf(path, sizeof path, "/dev/input/event%d", i) < 0)
-            return -1;
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
-        if (fd < 0) {
-            if (errno == ENOENT)
-                continue;
-            return -1;
-        }
-        /* EVIOCGBIT(EV_KEY,64), EVIOCGBIT(EV_REL,4). */
-        if (ioctl(fd, 0x80404521UL, keys) >= 0 &&
-            (mouse ? (keys[272/8] & 1) && ioctl(fd, 0x80044522UL, axes) >= 0 &&
-                     (axes[0] & 3) == 3 : (keys[0] & 2) && (keys[60/8] & 16))) {
-            if (ioctl_int(fd, EVIOCGRAB, 1) == 0)
-                return fd;
-            (void)close(fd);
-            return -1;
-        }
-        if (close(fd) < 0)
-            return -1;
-    }
-    errno = ENODEV;
-    return -1;
-}
-
-/* USB enumeration and module probes can finish after the Live shell starts.
- * Both devices share one wait budget. Stop if the supervisor goes away. */
-static int input_device(int mouse, int parent, int *retries)
-{
-    struct pollfd supervisor = {parent, POLLIN, 0};
-    for (;;) {
-        int fd = device(mouse);
-        if (fd >= 0 || errno != ENODEV)
-            return fd;
-        if (!*retries) {
-            (void)fprintf(stderr, "slopgfx: no compatible %s found\n",
-                          mouse ? "relative mouse" : "keyboard");
-            errno = ENODEV;
-            return -1;
-        }
-        (*retries)--;
-        int ready = poll(&supervisor, 1, 100);
-        if (ready > 0)
-            errno = EPIPE;
-        if (ready != 0)
-            return -1;
-    }
+    char what[sizeof d->told];
+    (void)snprintf(what, sizeof what, "%s cannot start", title);
+    panel_tell(d, what, why);
+    (void)fprintf(stderr, "slopgfx: cannot open window: %s: %s\n", title, why);
 }
 
 static void disconnect(struct desktop *d, struct peer *peers, unsigned id)
 {
+    struct peer *p = &peers[id-1];
+    const char *title = d->titles[id-1];
+    int opened = p->front_serial || p->close_by;
     desktop_disconnect(d, id);
-    peer_stop(&peers[id-1]);
+    int status = peer_stop(p);
+    if (!opened) {
+        char why[sizeof d->why];
+        peer_reason(status, why, sizeof why);
+        cannot_open(d, title, why);
+    }
 }
 
 static void request_close(struct desktop *d, struct peer *peers, unsigned id)
@@ -151,17 +115,28 @@ static void start_app(struct desktop *d, struct peer *peers, struct automation *
         if (!peer_start(&peers[i], app, -1)) {
             if (!desktop_open(d, i+1, app, CASCADE))
                 return;
-            peer_stop(&peers[i]);
+            (void)peer_stop(&peers[i]);
         }
-        d->launch_failed = 1;
-        break;
+        cannot_open(d, app->title, strerror(errno));
+        return;
     }
-    d->menu = 1;
+    d->menu = 1; /* It says that all windows are in use. */
     panel_draw(d);
-    (void)fputs("slopgfx: cannot open window\n", stderr);
+    (void)fputs("slopgfx: cannot open window: the limit is reached\n", stderr);
 }
 
-static int interact(struct desktop *d, int parent, int keyboard, int mouse,
+/* 0 when the desktop can end now. Otherwise it asks first. */
+static int stays(struct desktop *d, const struct peer peers[WINDOWS])
+{
+    for (unsigned i = 0; i < WINDOWS; i++)
+        if (peer_unsaved(&peers[i])) {
+            panel_ask(d);
+            return 1;
+        }
+    return 0;
+}
+
+static int interact(struct desktop *d, int parent, struct input *in,
                     struct peer peers[WINDOWS], struct automation *ui, const struct session *session)
 {
     sigset_t mask;
@@ -170,15 +145,15 @@ static int interact(struct desktop *d, int parent, int keyboard, int mouse,
     int children = signalfd(-1, &mask, SFD_CLOEXEC);
     if (children < 0)
         return 1;
-    enum { CHILDREN = 3, SCRIPT, FLIP, CLIENTS };
-    struct pollfd fds[CLIENTS+WINDOWS] = {
-        {parent,POLLIN,0}, {keyboard,POLLIN,0}, {mouse,POLLIN,0},
-        {children,POLLIN,0}, {-1,POLLIN,0}, {-1,POLLIN,0}};
-    int dropped = 0, alt = 0;
-    unsigned mods = 0;
+    enum { CHILDREN = 1, SCRIPT, FLIP, CLIENTS, DEVICES = CLIENTS+WINDOWS, FDS = DEVICES+INPUT_FDS };
+    struct pollfd fds[FDS] = {
+        {parent,POLLIN,0}, {children,POLLIN,0}, {-1,POLLIN,0}, {-1,POLLIN,0}};
+    static struct input_event events[INPUT_EVENTS];
     int showing = 0;
-    if (printf("slopgfx: desktop ready renderer=%d\nslopgfx: clients=%d",
-               (int)getpid(), (int)peers[0].pid) < 0 ||
+    unsigned refused = 0;
+    /* Each line in one write: the shell may show its prompt at the same time. */
+    if (printf("slopgfx: desktop ready renderer=%d\n", (int)getpid()) < 0 ||
+        printf("slopgfx: clients=%d", (int)peers[0].pid) < 0 ||
         (peers[1].fd >= 0 && printf(",%d", (int)peers[1].pid) < 0) ||
         putchar('\n') < 0 || fflush(stdout) != 0 || ui_start(ui, session, peers))
         return 1;
@@ -222,7 +197,8 @@ static int interact(struct desktop *d, int parent, int keyboard, int mouse,
         }
         for (unsigned i = 0; i < WINDOWS; i++)
             fds[CLIENTS+i] = (struct pollfd){peer_closing(&peers[i]) ? -1 : peers[i].fd, POLLIN, 0};
-        if (poll(fds, CLIENTS+WINDOWS, timeout) < 0) {
+        input_fds(in, fds+DEVICES);
+        if (poll(fds, FDS, input_wait(in, timeout)) < 0) {
             if (errno == EINTR) {
                 fds[SCRIPT].revents = 0;
                 continue;
@@ -249,121 +225,101 @@ static int interact(struct desktop *d, int parent, int keyboard, int mouse,
             if (events && (events != POLLIN || peer_dispatch(&peers[i], d, i+1)))
                 disconnect(d, peers, i+1);
         }
-        for (int i = 1; i <= 2; i++) {
-            if (!fds[i].revents)
-                continue;
-            if (fds[i].revents != POLLIN)
-                return 1;
-            struct event batch[64];
-            ssize_t n = read(fds[i].fd, batch, sizeof batch);
-            if (n < 0 && (errno == EINTR || errno == EAGAIN))
-                continue;
-            if (n <= 0 || (size_t)n % sizeof batch[0])
-                return 1;
-            for (size_t j = 0; j < (size_t)n / sizeof batch[0]; j++) {
-                struct event e = batch[j];
-                if (i == 2) {
-                    desktop_mouse(d, e.type, e.code, e.value);
-                    if (d->resize_id &&
-                        peer_resize(&peers[d->resize_id-1], d->resize_w, d->resize_h))
-                        disconnect(d, peers, d->resize_id);
-                    if (d->toggle_id)
-                        toggle_window(d, peers, d->toggle_id);
-                    if (d->close_id)
-                        request_close(d, peers, d->close_id);
-                    if (d->pressed &&
-                        peer_press(&peers[d->pressed-1], d->local_x, d->local_y))
-                        disconnect(d, peers, d->pressed);
-                } else if (!e.type && (e.code == 3 || !e.code)) {
-                    dropped = e.code == 3;
-                    if (dropped) {
-                        alt = 0;
-                        mods = 0;
-                    }
-                } else if (!dropped && e.type == 1 && e.code == 56) {
-                    alt = e.value != 0;
-                } else if (!dropped && e.type == 1 &&
-                           (e.code == 42 || e.code == 54 || e.code == 29 ||
-                            e.code == 97 || e.code == 100)) {
-                    unsigned bit = e.code == 42 ? LEFT_SHIFT : e.code == 54 ? RIGHT_SHIFT :
-                                   e.code == 29 ? LEFT_CTRL : e.code == 97 ? RIGHT_CTRL : ALTGR;
-                    mods = e.value ? mods | bit : mods & ~bit;
-                } else if (!dropped && e.type == 1 && (e.value == 1 || e.value == 2)) {
-                    if (e.value == 1 && e.code == 60)
-                        return session->live ? 0 : SWITCH;
-                    if (e.value == 1 && e.code == 66)
-                        ui_revoke(ui);
-                    if (e.value == 2 && d->menu)
-                        continue;
-                    if (e.value == 1 && panel_key(d, e.code))
-                        goto action;
-                    unsigned focus = desktop_focus(d);
-                    if (e.value == 2 && focus && peers[focus-1].pad &&
-                        e.code == 31 && (mods & CTRL_MASK))
-                        continue;
-                    if (!alt && focus && (peers[focus-1].terminal || peers[focus-1].fields ||
-                        peers[focus-1].files ||
-                        (peers[focus-1].counter && e.value == 1 && !(mods & (CTRL_MASK|ALTGR)))) &&
-                        peer_key(&peers[focus-1], e.code, mods))
-                        disconnect(d, peers, focus);
-                    if (e.value == 2)
-                        continue;
-                    if (e.code == 1)
+        unsigned count = input_read(in, fds+DEVICES, events);
+        if (in->refused > refused)
+            panel_tell(d, "Too many keyboards and mice",
+                       "The new one is not used. Pull out another one and plug it in again.");
+        refused = in->refused;
+        if (d->locks != in->locks) {
+            d->locks = in->locks;
+            panel_draw(d);
+        }
+        for (unsigned j = 0; j < count; j++) {
+            struct input_event e = events[j];
+            unsigned mods = e.mods & ~LEFT_ALT, alt = e.mods & LEFT_ALT;
+            if (e.type != 1 || e.code == 272) {
+                desktop_mouse(d, e.type, e.code, e.value);
+                if (d->resize_id &&
+                    peer_resize(&peers[d->resize_id-1], d->resize_w, d->resize_h))
+                    disconnect(d, peers, d->resize_id);
+                if (d->toggle_id)
+                    toggle_window(d, peers, d->toggle_id);
+                if (d->close_id)
+                    request_close(d, peers, d->close_id);
+                if (d->pressed &&
+                    peer_press(&peers[d->pressed-1], d->local_x, d->local_y))
+                    disconnect(d, peers, d->pressed);
+            } else {
+                if (e.value == 1 && e.code == 66)
+                    ui_revoke(ui);
+                if (e.value == 2 && (d->menu || d->asking))
+                    continue;
+                if (e.value == 1 && (!d->asking || d->asking == NOTICE) &&
+                    (e.code == 60 || (e.code == 14 && (alt || (mods & ALTGR)) && (mods & CTRL_MASK)))) {
+                    if (!stays(d, peers))
                         return 0;
-                    if (alt && e.code == 20 && !d->grab)
-                        start_app(d, peers, ui, app_find("terminal"));
-                    if (alt && e.code == 67)
-                        desktop_minimise(d);
-                    if (alt && e.code >= 2 && e.code < 2+WINDOWS)
-                        desktop_task(d, e.code-1);
-                    if (alt && e.code == 15)
-                        desktop_cycle(d);
-                    unsigned id = desktop_focus(d);
-                    if (alt && e.code == 62 && id)
-                        request_close(d, peers, id);
-                    if (alt && e.code == 68 && id)
-                        toggle_window(d, peers, id);
-                    if (!alt && e.code == 28 && id && !peers[id-1].terminal &&
-                        peer_activate(&peers[id-1]))
-                        disconnect(d, peers, id);
+                    continue;
                 }
+                if (e.value == 1 && panel_key(d, e.code))
+                    goto action;
+                unsigned focus = desktop_focus(d);
+                if (e.value == 2 && focus && peers[focus-1].pad &&
+                    e.code == 31 && (mods & CTRL_MASK))
+                    continue;
+                if (!alt && focus && (peers[focus-1].terminal || peers[focus-1].fields ||
+                    peers[focus-1].files ||
+                    (peers[focus-1].counter && e.value == 1 && !(mods & (CTRL_MASK|ALTGR)))) &&
+                    peer_key(&peers[focus-1], e.code, mods))
+                    disconnect(d, peers, focus);
+                if (e.value == 2)
+                    continue;
+                if (alt && e.code == 20 && !d->grab)
+                    start_app(d, peers, ui, app_find("terminal"));
+                if (alt && e.code == 67)
+                    desktop_minimise(d);
+                if (alt && e.code >= 2 && e.code < 2+WINDOWS)
+                    desktop_task(d, e.code-1);
+                if (alt && e.code == 15)
+                    desktop_cycle(d);
+                unsigned id = desktop_focus(d);
+                if (alt && e.code == 62 && id)
+                    request_close(d, peers, id);
+                if (alt && e.code == 68 && id)
+                    toggle_window(d, peers, id);
+                if (!alt && e.code == 28 && id && !peers[id-1].terminal &&
+                    peer_activate(&peers[id-1]))
+                    disconnect(d, peers, id);
+            }
 action:
-                if (d->action) {
-                    unsigned row = d->action;
-                    d->action = 0;
-                    if (row == MENU_EXIT)
-                        return 0;
-                    if (row == MENU_VT)
-                        return session->live ? 0 : SWITCH;
-                    if (row <= APP_COUNT)
-                        start_app(d, peers, ui, &catalogue[row-1]);
-                }
+            if (d->action) {
+                unsigned row = d->action;
+                d->action = 0;
+                if (row == DISCARD || (row == MENU_EXIT && !stays(d, peers)))
+                    return 0;
+                if (row <= APP_COUNT)
+                    start_app(d, peers, ui, &catalogue[row-1]);
             }
         }
     }
 }
 
-/* Only called in the child. _exit closes the mapped framebuffer and grabs. */
 /* Poll even on a late frame so loss of the supervisor cannot go unnoticed. */
-int bench_cancelled(int parent, int keyboard, int ms)
+int bench_cancelled(int parent, struct input *in, int ms)
 {
-    struct pollfd fds[] = {{parent, POLLIN, 0}, {keyboard, POLLIN, 0}};
-    if (poll(fds, 2, ms) < 0 || fds[0].revents)
+    struct pollfd fds[1+INPUT_FDS] = {{parent, POLLIN, 0}};
+    static struct input_event events[INPUT_EVENTS];
+    input_fds(in, fds+1);
+    if (poll(fds, 1+INPUT_FDS, input_wait(in, ms)) < 0 || fds[0].revents)
         return 1;
-    if (!fds[1].revents)
-        return 0;
-    struct event batch[64];
-    ssize_t n = read(keyboard, batch, sizeof batch);
-    if (n <= 0 || (size_t)n % sizeof batch[0])
-        return 1;
-    for (size_t i = 0; i < (size_t)n / sizeof batch[0]; i++)
-        if (batch[i].type == 1 && batch[i].value == 1 &&
-            (batch[i].code == 1 || batch[i].code == 60))
+    unsigned count = input_read(in, fds+1, events);
+    for (unsigned i = 0; i < count; i++)
+        if (events[i].type == 1 && events[i].value == 1 &&
+            (events[i].code == 1 || events[i].code == 60))
             return 1;
     return 0;
 }
 
-static int view_image(int parent, int keyboard, struct gfx_surface *s,
+static int view_image(int parent, struct input *in, struct gfx_surface *s,
                       const struct gfx_image *image)
 {
     struct viewer v;
@@ -372,65 +328,44 @@ static int view_image(int parent, int keyboard, struct gfx_surface *s,
     (void)printf("slopgfx: viewer ready %ux%u renderer=%d\n",
                  image->width, image->height, getpid());
     (void)fflush(stdout);
-    enum viewer_action action = VIEW_IGNORE;
+    static struct input_event events[INPUT_EVENTS];
     for (;;) {
-        struct pollfd fds[] = {{parent, POLLIN, 0}, {keyboard, POLLIN, 0}};
-        if (poll(fds, 2, -1) < 0) {
+        struct pollfd fds[1+INPUT_FDS] = {{parent, POLLIN, 0}};
+        input_fds(in, fds+1);
+        if (poll(fds, 1+INPUT_FDS, input_wait(in, -1)) < 0) {
             if (errno == EINTR)
                 continue;
             return 1;
         }
-        if (fds[0].revents || fds[1].revents != POLLIN)
-            return 1;
-        struct event batch[64];
-        ssize_t n = read(keyboard, batch, sizeof batch);
-        if (n < 0 && (errno == EAGAIN || errno == EINTR))
-            continue;
-        if (n <= 0 || (size_t)n % sizeof batch[0])
+        if (fds[0].revents)
             return 1;
         int redraw = 0;
-        for (size_t i = 0; i < (size_t)n / sizeof batch[0]; i++) {
-            struct event e = batch[i];
-            action = viewer_event(action, e.type, e.code, e.value);
+        unsigned count = input_read(in, fds+1, events);
+        for (unsigned i = 0; i < count; i++) {
+            enum viewer_action action = viewer_event(VIEW_IGNORE, events[i].type, events[i].code,
+                                                     events[i].value);
             if (action == VIEW_EXIT)
                 return 0;
-            if (action == VIEW_SWITCH)
-                return SWITCH;
             if (action == VIEW_KEY)
-                redraw |= viewer_key(&v, e.code);
+                redraw |= viewer_key(&v, events[i].code);
         }
         if (redraw && viewer_draw(&v))
             return 1;
     }
 }
 
-/* Nonblocking evdev. Fail closed if continuous input prevents a clean boundary. */
-static int drain_input(int fd)
+static int renderer(int parent, int lifetime, int devices, const struct session *session)
 {
-    struct event batch[64];
-    for (unsigned i = 0; i < 128; i++) {
-        ssize_t n = read(fd, batch, sizeof batch);
-        if (n < 0 && errno == EAGAIN)
-            return 0;
-        if (n <= 0 || (size_t)n % sizeof batch[0])
-            return -1;
-    }
-    return -1;
-}
-
-static int renderer(int parent, int lifetime, const struct session *session)
-{
+    static struct input in;
     struct fbdev fb;
     struct desktop d;
     /* Only the supervisor stays in the launching shell's terminal session. */
     if (setsid() < 0)
         return 1;
-    int retries = session->live ? 40 : 0;
-    int keyboard = input_device(0, parent, &retries);
-    if (keyboard < 0)
-        return 1;
-    int mouse = session->viewer ? -1 : input_device(1, parent, &retries);
-    if ((!session->viewer && mouse < 0) || fbdev_open(&fb, "/dev/fb0") < 0)
+    /* USB enumeration and module probes can finish after the Live shell starts. */
+    input_init(&in, devices);
+    if (input_open(&in, INPUT_KEYS | (session->viewer ? 0 : INPUT_POINTER), parent,
+                   session->live ? 4000 : 0) || fbdev_open_console(&fb) < 0)
         return 1;
     struct gfx_surface s = fb.surface;
     if (s.red.offset != 16 || s.green.offset != 8 || s.blue.offset || s.stride % 4 ||
@@ -438,27 +373,32 @@ static int renderer(int parent, int lifetime, const struct session *session)
         errno = EOPNOTSUPP;
         return 1;
     }
+    in.size[0] = s.width;
+    in.size[1] = s.height;
     struct plane p = {fb.map, fb.map_length/4, s.width, s.height, s.stride/4};
     struct kms kms = {.fd = -1};
-    if (session->kms && kms_open(&kms, p.width, p.height)) {
+    if (session->kms && kms_open(&kms, fb.number, p.width, p.height)) {
         int error = errno;
         if (kms_close(&kms))
             return 1;
         (void)printf("slopgfx: KMS unavailable errno=%d; fallback fbdev (unsynchronised)\n", error);
     }
     if (session->login) {
-        int result = greeter_login(&s, keyboard, parent);
+        int result = greeter_login(&s, &in, parent);
         if (result)
             return result;
-        if (close(lifetime) || drain_input(mouse) || drain_input(keyboard))
+        /* What was plugged in during the login was the prompt's, and nobody has it now. */
+        if (close(lifetime) || input_drain(&in) || input_rescan(&in))
             return LOGIN_FAILED;
     } else if (setgroups(0, NULL) || setgid(65534) || setuid(65534))
         return 1;
     if (session->viewer)
-        return view_image(parent, keyboard, &s, session->viewer);
+        return view_image(parent, &in, &s, session->viewer);
     if (desktop_init(&d, p, session) < 0)
         return 1;
     d.kms = kms.fd >= 0 ? &kms : NULL;
+    d.locks = in.locks;
+    panel_draw(&d);
     struct peer peers[WINDOWS] = {0};
     for (unsigned i = 0; i < WINDOWS; i++)
         peers[i].fd = -1;
@@ -470,29 +410,76 @@ static int renderer(int parent, int lifetime, const struct session *session)
     if (!peer_start(&peers[0], session->apps[0], session->target == 1 ? grant[0] : -1) &&
         (!session->apps[1] || !peer_start(&peers[1], session->apps[1],
                                          session->target == 2 ? grant[0] : -1)))
-        result = session->benchmark ? desktop_bench(&d, peers, parent, keyboard) :
-                 interact(&d, parent, keyboard, mouse, peers, &ui, session);
+        result = session->benchmark ? desktop_bench(&d, peers, parent, &in) :
+                 interact(&d, parent, &in, peers, &ui, session);
     ui_stop(&ui);
     if (grant[0] >= 0)
         (void)close(grant[0]);
     for (unsigned i = 0; i < WINDOWS; i++)
-        peer_stop(&peers[i]);
+        (void)peer_stop(&peers[i]);
     if (kms_close(&kms))
         result = 1;
     desktop_destroy(&d);
     return result;
 }
 
+/* Serve the renderer's requests for input devices until a signal arrives. */
+static int next_signal(int signals, int devices, unsigned kinds, struct signalfd_siginfo *info)
+{
+    int watch = input_watch();
+    if (watch < 0)
+        (void)fputs("slopgfx: devices that are plugged in later are not found\n", stderr);
+    struct pollfd fds[] = {{signals, POLLIN, 0}, {devices, POLLIN, 0}, {watch, POLLIN, 0}};
+    for (;;) {
+        if (poll(fds, 3, -1) < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (fds[0].revents) {
+            ssize_t n = read(signals, info, sizeof *info);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (watch >= 0)
+                (void)close(watch);
+            return n == sizeof *info ? (int)info->ssi_signo : 0;
+        }
+        int scan = 0;
+        char byte;
+        if (fds[1].revents) {
+            ssize_t n = recv(devices, &byte, 1, MSG_DONTWAIT);
+            if (n == 1)
+                scan = 1;
+            else if (n == 0 || (errno != EINTR && errno != EAGAIN))
+                fds[1].fd = -1; /* The renderer ends: SIGCHLD follows. */
+        }
+        if (fds[2].revents && input_appeared(watch))
+            scan = 1;
+        if (scan)
+            input_scan(devices, kinds);
+    }
+    if (watch >= 0)
+        (void)close(watch);
+    return 0;
+}
+
 static int supervise(int tty, int signals, int *release, const struct session *session)
 {
-    int pipefd[2], status;
+    int pipefd[2], devices[2], status;
     if (pipe2(pipefd, O_CLOEXEC) < 0)
         return 1;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, devices)) {
+        (void)close(pipefd[0]);
+        (void)close(pipefd[1]);
+        return 1;
+    }
     /* Only the renderer and prompt inherit this writer. Even if the renderer
      * dies between fork and PR_SET_PDEATHSIG, wait for the prompt's EOF. */
     int lifetime[2] = {-1, -1};
     const int login = session->login;
     if (login && pipe2(lifetime, O_CLOEXEC)) {
+        (void)close(devices[0]);
+        (void)close(devices[1]);
         (void)close(pipefd[0]);
         (void)close(pipefd[1]);
         return 1;
@@ -503,29 +490,29 @@ static int supervise(int tty, int signals, int *release, const struct session *s
             (void)close(lifetime[0]);
             (void)close(lifetime[1]);
         }
+        (void)close(devices[0]);
+        (void)close(devices[1]);
         (void)close(pipefd[0]);
         (void)close(pipefd[1]);
         return 1;
     }
     if (!pid) {
-        if (close(tty) || close(signals) || close(pipefd[1]) ||
+        if (close(tty) || close(signals) || close(pipefd[1]) || close(devices[0]) ||
             (login && close(lifetime[0])))
             _exit(1);
-        int result = renderer(pipefd[0], lifetime[1], session);
+        int result = renderer(pipefd[0], lifetime[1], devices[1], session);
         if (result == 1 && !session->benchmark)
             (void)fprintf(stderr, "slopgfx: renderer: %s\n", strerror(errno));
         _exit(result);
     }
     (void)close(pipefd[0]);
+    (void)close(devices[1]);
     if (login)
         (void)close(lifetime[1]);
-    struct signalfd_siginfo info;
-    ssize_t n;
-    do {
-        n = read(signals, &info, sizeof info);
-    } while (n < 0 && errno == EINTR);
+    struct signalfd_siginfo info = {0};
+    int sig = next_signal(signals, devices[0], INPUT_KEYS | (session->viewer ? 0 : INPUT_POINTER), &info);
+    (void)close(devices[0]);
     (void)close(pipefd[1]);
-    int sig = n == sizeof info ? (int)info.ssi_signo : 0;
     *release = sig == SIGUSR1;
     int failed = 0;
     if ((sig != SIGCHLD || info.ssi_code == 5 /* CLD_STOPPED */) &&
@@ -535,6 +522,7 @@ static int supervise(int tty, int signals, int *release, const struct session *s
         failed = errno != EINTR;
     if (login) {
         char unused;
+        ssize_t n;
         do {
             n = read(lifetime[0], &unused, 1);
         } while (n < 0 && errno == EINTR);
@@ -584,21 +572,15 @@ int desktop_session(const struct session *session)
                     "slopgfx: login failed\n", stderr);
         return 1;
     }
-    if (result == SWITCH) {
-        if (ioctl_int(tty, VT_ACTIVATE, 2) || ioctl_int(tty, VT_WAITACTIVE, 2))
-            goto failed;
-        (void)puts("slopgfx: switched to tty2");
-        return 0;
-    }
     if (result != 1)
         return result;
 failed:
     if (session->viewer) {
-        (void)fputs("slopgfx: viewer requires free active tty1, keyboard and XRGB fb0 (640x480 to 4096x2160)\n",
+        (void)fputs("slopgfx: viewer requires free active tty1, keyboard and an XRGB framebuffer (640x480 to 4096x2160)\n",
                     stderr);
         return 1;
     }
-    (void)fputs("slopgfx: desktop requires free active tty1, keyboard, mouse and XRGB fb0 (640x480 to 4096x2160)\n",
+    (void)fputs("slopgfx: desktop requires free active tty1, keyboard, mouse or tablet and an XRGB framebuffer (640x480 to 4096x2160)\n",
                 stderr);
     return 1;
 }

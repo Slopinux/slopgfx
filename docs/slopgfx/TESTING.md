@@ -34,6 +34,15 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   from a display that the host has. The recipe's program, built by `slopcc`, runs the same
   suite in `make split-test-slopgfx`.
 - `make slopgfx-test-quick` — `slopgfx-test-run` without `login.py`, which takes 20 s.
+- `test_input` in the same suite plays the kernel's side of several keyboards and mice over socket
+  pairs: modifiers across keyboards, a device that is pulled out with a key or button held, dropped
+  reports, a device that comes back, the range of a tablet, Caps Lock, Num Lock and the number pad, and the limit.
+  `test_input_full` has more waiting on 16 devices than one look handles: no event may overtake
+  an older one, get lost or come twice. It does not open or grab a real device: that is
+  tested by hand with QEMU's `device_add` and `device_del` (slopgfx-002).
+- `test_start` in the same suite starts two clients with `peer_start`. The test program is then its own
+  client, so this checks `/proc/self/exe`, and that the reason of a window that cannot start
+  arrives.
 - `tests/slopgfx/lifecycle.c` runs 128 deterministic display sessions over
   socket pairs in both host builds. Each seed varies focus, resizes and input,
   ending with close, EOF, a stale serial or invalid commit arguments. It checks
@@ -61,7 +70,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   WM1–WM3 exercise hidden resize commits, restoration, taskbar clicks at
   640 pixels with a script grant, window limits, menu input and slot reuse.
   Text Fields checks cover ordered keys and discarded clicks during resize,
-  End/Home caret pixels and mouse placement on a scrolled 64-cell line at
+  End/Home caret pixels and mouse placement on a scrolled full line at
   356 pixels, stale SET rejection before dispatch and stderr from `slopui get`
   for controls belonging to the other app.
   Terminal cases cover split and malformed UTF-8, Polish glyph pixels, styled
@@ -144,7 +153,8 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   password must end in "login failed" without a client; ending the session
   must end a hanging `login-verify`.
   Kill the supervisor last and verify both descendants exit without input.
-  Exercise SlopPad split/join, rejected typing and paste, unchanged saves,
+  Exercise SlopPad split/join, typing and pasting beyond a full line at its end and in its middle,
+  a full note, unchanged saves,
   name exhaustion and cleanup after a one-byte RLIMIT_FSIZE on the host.
   In QEMU set a Polish line by script, type another, hold Ctrl+S for
   1.4 seconds, save again, edit and save. Read both UTF-8 copies back
@@ -154,8 +164,9 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   Host checks cover invalid paths, wrong target and mismatched commits.
   Both graphics host suites also run `tests/slopgfx/files.py` in a private
   scratch directory. Check ordering, symlinks, failed navigation, deleted
-  ancestors and the 64-cell and 512-entry boundaries. Run as a non-root
-  user to exercise traversal through a search-only parent.
+  ancestors and the boundaries of 1000 cells and 512 entries. Run as a non-root
+  user to exercise traversal through a search-only parent. Clicks on the drawn rows check that a
+  double click opens one folder.
   Run `/etc/slop/fields.sl`, verify both Polish text values, caret and
   selection pixels, cut/paste, replacement and read-only rejection. Host
   tests cover editing at capacity, malformed UTF-8 and field packets.
@@ -207,8 +218,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   QMP reads rendered glyphs for edited commands, uid 65534, delayed
   output and recovery from Ctrl-C. Also check maximise, focus changes,
   shell exit and closing a terminal beside a working counter.
-  Other sessions test Esc, renderer death (status 137), Ctrl-Z and F2
-  followed by a switch back from tty2. Each must return to text
+  Other sessions test F2, renderer death (status 137) and Ctrl-Z. Each must return to text
   before poweroff. No window is needed.
 - `make run-test-vga` (in Slopinux/slopinux, part of `run-tests` there) — the display workstream's dual-console
   image (`config/slop/services-vga-login`: a getty on `ttyS0` and one on `tty1`),
@@ -246,6 +256,16 @@ analyzer for every C source, a second build of `slopgfx` and `slopgfx-ubsan`, an
 `slopgfx-ubsan` has traps and links the UBSan library. `make run-tests` boots `boot.sl`. The
 optional `gfx-wayland-test` and `gfx-x11-test` are here too. No test here shows slopgfx on a
 screen: that is `run-test-gfx`, in Slopinux/slopinux.
+
+## By hand, with real devices of QEMU
+
+No suite covers these. Boot `slopinux-live.iso` in text mode with a second disk that has the new program,
+run `slopsh /bin/load-gpu-modules`, copy the program over `/bin/slopgfx` and start it:
+
+- `-device qemu-xhci -device usb-kbd,id=k -device usb-mouse,id=m`: both keyboards type and both mice move.
+  After `device_del` of `k` and `m` the desktop goes on, after `device_add` it uses them again.
+- `-device usb-tablet`: the pointer is where QEMU says, also in the corners.
+- `-vga std -device virtio-gpu-pci`: the desktop is on the screen that showed the console, also with `--kms`.
 
 ## Suites that stay in Slopinux/slopinux
 

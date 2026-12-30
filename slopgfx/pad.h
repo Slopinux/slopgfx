@@ -10,10 +10,12 @@ struct pad {
     unsigned saved_count;
     unsigned row, count, top, left, dirty;
     char status[64];
+    enum { PAD_QUIET, PAD_WENT_ON, PAD_FULL } notice; /* stays, unlike the status */
 };
 
 void pad_event(struct pad *p, struct fields *f, struct message m);
 void pad_save(struct pad *p, const char *dir);
+int pad_unsaved(void);
 int pad_frame(struct gfx_surface *s, struct message m, unsigned *state);
 
 #endif

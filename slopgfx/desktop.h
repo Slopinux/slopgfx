@@ -4,6 +4,7 @@
 #include "scene.h"
 #include "app.h"
 #include "kms.h"
+#include "input.h"
 
 struct history {
     struct region dirty[16];
@@ -13,7 +14,8 @@ struct history {
 
 enum { WINDOWS = 6, BAR = 36 };
 enum placement { PAIR, CENTRE, CASCADE };
-enum { MENU_VT = APP_COUNT+1, MENU_EXIT };
+enum { MENU_EXIT = APP_COUNT+1, DISCARD };
+enum { ASK_STAY = 1, ASK_DISCARD, NOTICE };
 
 struct desktop {
     uint16_t clipboard[TEXT_LIMIT+1];
@@ -29,8 +31,10 @@ struct desktop {
     struct region restore[WINDOWS];
     const char *titles[WINDOWS];
     struct window hidden[WINDOWS];
-    unsigned grant, menu, action;
-    int invoke, launch_failed;
+    unsigned grant, menu, action, locks;
+    unsigned asking; /* the selected answer, or 0 */
+    char told[40], why[72]; /* the two lines of the notice */
+    int invoke;
     uint32_t *storage;
 };
 
@@ -40,6 +44,10 @@ struct window *desktop_window(struct desktop *d, unsigned id);
 void desktop_minimise(struct desktop *d);
 void desktop_task(struct desktop *d, unsigned id);
 void panel_draw(struct desktop *d);
+/* Ask before unsaved text is lost. The answer to leave is the action DISCARD. */
+void panel_ask(struct desktop *d);
+/* Show a notice until somebody closes it. */
+void panel_tell(struct desktop *d, const char *what, const char *why);
 int panel_click(struct desktop *d);
 int panel_key(struct desktop *d, unsigned code);
 void desktop_compose(struct desktop *d);
@@ -55,9 +63,9 @@ void desktop_mouse(struct desktop *d, unsigned type, unsigned code, int value);
 void desktop_present(struct desktop *d);
 size_t desktop_copy(struct desktop *d, unsigned regions);
 size_t desktop_scanout(struct desktop *d, unsigned regions, int index, struct plane dst);
-int bench_cancelled(int parent, int keyboard, int ms);
+int bench_cancelled(int parent, struct input *in, int ms);
 void *desktop_bench_layers(struct desktop *d);
-int desktop_bench(struct desktop *d, struct peer peers[2], int parent, int keyboard);
+int desktop_bench(struct desktop *d, struct peer peers[2], int parent, struct input *in);
 void desktop_grant(struct desktop *d, unsigned target, int invoke);
 int desktop_session(const struct session *session);
 

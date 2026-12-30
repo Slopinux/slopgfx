@@ -3,6 +3,7 @@
 #include <poll.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 
 #include "app.h"
@@ -83,7 +84,7 @@ static int client_loop(const struct application *app)
         } else if (m.op == CLOSE && !m.x && !m.y) {
             return 0;
         } else if (!((editor || files) && m.op == FIELD_KEY &&
-                     m.x <= 111 && !(m.y & ~(SHIFT_MASK|CTRL_MASK|ALTGR))) &&
+                     m.x <= 111 && !(m.y & ~(SHIFT_MASK|CTRL_MASK|ALTGR|CAPS_LOCK))) &&
                    !(app->frame == terminal_frame &&
                      (m.op == TERM_KEY || m.op == TERM_READ || m.op == TERM_SCROLL)) &&
                    !(m.op == ACTIVATE && !m.x && !m.y) &&
@@ -92,7 +93,7 @@ static int client_loop(const struct application *app)
         int configure = m.op == CONFIGURE;
         s.pixels = pixels + writable*SLOT_BYTES;
         if (app->frame(&s, m, &state))
-            return 1;
+            return app->frame == terminal_frame && terminal_missing() ? NO_TERMINAL : 1;
         if (focus < COUNTER_ACTIONS) {
             struct ui_button b = counter_button(focus, state, s.width);
             if (m.op == PRESS || !b.enabled)
@@ -101,7 +102,8 @@ static int client_loop(const struct application *app)
                 ui_focus_ring(&s, &b);
         }
         struct message commit = {editor ? FIELD_COMMIT : COMMIT, serial, writable,
-                                 editor ? fields_selection(editor) :
+                                 editor ? fields_selection(editor) |
+                                          (app->frame == pad_frame && pad_unsaved() ? UNSAVED : 0) :
                                  app->frame == counter_frame ? state : 0};
         if (files)
             commit = (struct message){FILES_COMMIT, serial, writable, applied};
@@ -123,6 +125,8 @@ static int client_loop(const struct application *app)
 
 int client_main(const struct application *app)
 {
+    /* PR_SET_NAME: started through /proc/self/exe, it would be called "exe". */
+    (void)prctl(15, (unsigned long)"slopgfx", 0, 0, 0);
     int result = client_loop(app);
     if (app->frame == terminal_frame)
         terminal_stop();

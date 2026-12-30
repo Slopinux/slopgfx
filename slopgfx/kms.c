@@ -1,8 +1,11 @@
 /* Linux DRM legacy mode-setting ABI, x86_64 (D-006). Use only the active
  * CRTC and mode; do not change output routing or pick a new resolution. */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -64,9 +67,37 @@ static int allocate(struct kms *k, int i, unsigned w, unsigned h)
     return 0;
 }
 
-int kms_open(struct kms *k, int width, int height)
+int kms_card(const char *directory, char *out, size_t size)
 {
-    *k = (struct kms){.fd=open("/dev/dri/card0", O_RDWR|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW)};
+    DIR *dir = opendir(directory);
+    struct dirent *e;
+    int found = -1;
+    while (dir && found && (e = readdir(dir))) {
+        const char *p = e->d_name;
+        if (strncmp(p, "card", 4) || !p[4] || strlen(p) >= size)
+            continue;
+        for (p += 4; *p >= '0' && *p <= '9'; p++)
+            continue;
+        if (!*p) {
+            memcpy(out, e->d_name, strlen(e->d_name)+1);
+            found = 0;
+        }
+    }
+    if (dir)
+        (void)closedir(dir);
+    if (found)
+        errno = ENODEV;
+    return found;
+}
+
+int kms_open(struct kms *k, unsigned fb, int width, int height)
+{
+    char directory[48], card[16], path[32];
+    *k = (struct kms){.fd=-1};
+    if (snprintf(directory, sizeof directory, "/sys/class/graphics/fb%u/device/drm", fb) < 0 ||
+        kms_card(directory, card, sizeof card) || snprintf(path, sizeof path, "/dev/dri/%s", card) < 0)
+        return -1;
+    k->fd = open(path, O_RDWR|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
     if (k->fd < 0)
         return -1;
     uint32_t id = 0;

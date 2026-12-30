@@ -15,9 +15,8 @@ enum viewer_action viewer_event(enum viewer_action previous, unsigned type,
         return VIEW_IGNORE;
     if (value == 2 && code != 103 && code != 105 && code != 106 && code != 108)
         return VIEW_IGNORE;
-    if (code == 1 || code == 16) /* Escape or Q */
-        return VIEW_EXIT;
-    return code == 60 ? VIEW_SWITCH : VIEW_KEY;
+    /* Escape, Q or F2 */
+    return code == 1 || code == 16 || code == 60 ? VIEW_EXIT : VIEW_KEY;
 }
 
 static unsigned limit(unsigned size, unsigned screen)

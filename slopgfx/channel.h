@@ -1,6 +1,7 @@
 #ifndef SLOPGFX_CHANNEL_H
 #define SLOPGFX_CHANNEL_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
@@ -21,7 +22,8 @@ enum {
     FILES_UP, FILES_REFRESH, UI_UP, UI_REFRESH,
     BUTTON_TAB, TERM_KEY, TERM_READY, TERM_READ, TERM_SCROLL
 };
-enum { TEXT_LIMIT = 64 };
+enum { TEXT_LIMIT = 1000 };
+enum { NO_TERMINAL = 3 }; /* exit status of a client */
 struct field_text { uint16_t line[2][TEXT_LIMIT+1]; };
 struct message { uint32_t op, serial, x, y; };
 
@@ -36,7 +38,7 @@ struct peer {
     pid_t pid;
     const uint32_t *pixels[2];
     uint32_t front_serial, snapshot;
-    int counter, fields, files, pad;
+    int counter, fields, files, pad, unsaved;
     struct desktop *owner;
     unsigned window, selection;
     struct field_text text;
@@ -55,11 +57,16 @@ struct peer {
 struct desktop;
 struct application;
 int peer_start(struct peer *p, const struct application *app, int grant);
-void peer_stop(struct peer *p);
+/* Returns how the client ended, as from waitpid. */
+int peer_stop(struct peer *p);
+/* Why a client with this end never showed its window. */
+void peer_reason(int status, char *out, size_t size);
 int peer_close(struct peer *p, int64_t now);
 int peer_closing(const struct peer *p);
 int peer_press(struct peer *p, unsigned x, unsigned y);
 int peer_resize(struct peer *p, unsigned width, unsigned height);
+/* Text would be lost: in the last frame, or on its way there. */
+int peer_unsaved(const struct peer *p);
 int peer_resizing(const struct peer *p);
 int peer_activate(struct peer *p);
 int peer_key(struct peer *p, unsigned code, unsigned mods);

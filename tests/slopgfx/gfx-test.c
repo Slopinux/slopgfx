@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -31,6 +32,7 @@
 #include "fields.h"
 #include "pad.h"
 #include "greeter.h"
+#include "input.h"
 
 static int failures;
 static int checks;
@@ -482,8 +484,8 @@ static void test_viewer(void)
 {
     check(viewer_event(VIEW_IGNORE, 1, 16, 1) == VIEW_EXIT &&
           viewer_event(VIEW_IGNORE, 1, 1, 1) == VIEW_EXIT &&
-          viewer_event(VIEW_IGNORE, 1, 60, 1) == VIEW_SWITCH,
-          "Q and Esc exit; F2 switches VT");
+          viewer_event(VIEW_IGNORE, 1, 60, 1) == VIEW_EXIT,
+          "Q, Esc and F2 exit");
     int repeats = 1;
     for (unsigned code = 0; code < 256; code++) {
         int arrow = code == 103 || code == 105 || code == 106 || code == 108;
@@ -1090,7 +1092,7 @@ static void test_channel(void)
             queued &= !peer_key(&src, 47, LEFT_CTRL) && !peer_close(&src, 25);
         desktop_cycle(&d);
         check(queued && desktop_focus(&d) != src.window && d.clipboard[0] == 'O' &&
-              !channel_write(pair[1], (struct message){FIELD_COMMIT,1,0,3<<7}, &text) &&
+              !channel_write(pair[1], (struct message){FIELD_COMMIT,1,0,SELECTION(0,3,0)}, &text) &&
               !peer_dispatch(&src, &d, src.window) &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) &&
               (closing ? m.op == CLOSE && peer_closing(&src) :
@@ -1109,7 +1111,7 @@ static void test_channel(void)
               !peer_dispatch(&src, &d, src.window) && !peer_closing(&src) && src.waiting &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) && m.op == FIELD_KEY && m.x == 30 &&
               d.clipboard[0] == 'O' &&
-              !channel_write(pair[1], (struct message){FIELD_COMMIT,2,1,3<<7}, &text) &&
+              !channel_write(pair[1], (struct message){FIELD_COMMIT,2,1,SELECTION(0,3,0)}, &text) &&
               !peer_dispatch(&src, &d, src.window) && peer_closing(&src) && src.close_by == 1025 &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) && m.op == RELEASE &&
               !channel_read(pair[1], &m, MSG_DONTWAIT) && m.op == CLOSE && m.serial == 3 &&
@@ -1492,8 +1494,8 @@ static void test_terminal(void)
     check(term_key(46, LEFT_CTRL, &b) == 1 && b == 3 && term_key(2, LEFT_SHIFT, &b) == 1 &&
           b == '!' && term_key(57, 0, &b) == 1 && b == ' ' &&
           term_key(105, 0, &b) == 3 && b == 0x445b1b &&
-          term_key(111, 0, &b) == 4 && b == 0x7e335b1b && !term_key(60,0,&b),
-          "terminal keyboard maps Ctrl-C, Shift, Space, Left and Delete but not F2");
+          term_key(1, 0, &b) == 1 && b == 27 && term_key(111, 0, &b) == 4 && b == 0x7e335b1b && !term_key(60,0,&b),
+          "terminal keyboard maps Ctrl-C, Shift, Space, Left, Esc and Delete but not F2");
     check(term_key(45, ALTGR, &b) == 2 && b == 0xbac5 &&
           term_key(44, ALTGR, &b) == 2 && b == 0xbcc5 &&
           term_key(38, ALTGR | RIGHT_SHIFT, &b) == 2 && b == 0x81c5 &&
@@ -1605,6 +1607,26 @@ static void test_scanout(void)
     check(!close(fds[0]) && !close(fds[1]), "close flip fixtures");
 }
 
+/* The card of a framebuffer, as sysfs lists it. */
+static void test_card(void)
+{
+    static const char *const others[] = {"renderD128", "controlD64", "card", "card1-VGA-1"};
+    char dir[40], path[80], name[16] = "";
+    int ok = (!mkdir("build", 0700) || errno == EEXIST) &&
+             snprintf(dir, sizeof dir, "build/card-%d", (int)getpid()) > 0 && !mkdir(dir, 0700);
+    for (unsigned i = 0; i < 4; i++)
+        ok &= snprintf(path, sizeof path, "%s/%s", dir, others[i]) > 0 && !mkdir(path, 0700);
+    check(ok && kms_card(dir, name, sizeof name) && errno == ENODEV && !name[0],
+          "connectors and render nodes are no card");
+    ok = snprintf(path, sizeof path, "%s/card12", dir) > 0 && !mkdir(path, 0700);
+    check(ok && !kms_card(dir, name, sizeof name) && !strcmp(name, "card12"),
+          "KMS takes the card of the framebuffer, not always card0");
+    ok = !rmdir(path);
+    for (unsigned i = 0; i < 4; i++)
+        ok &= snprintf(path, sizeof path, "%s/%s", dir, others[i]) > 0 && !rmdir(path);
+    check(ok && !rmdir(dir) && kms_card(dir, name, sizeof name), "a missing directory names no card");
+}
+
 static void edit(struct fields *f, unsigned code, unsigned mods)
 {
     fields_event(f, (struct message){FIELD_KEY,1,code,mods});
@@ -1640,10 +1662,10 @@ static void test_fields(void)
     edit(&f, 102, 0);
     edit(&f, 107, 0);
     fields_draw(&f, &surface);
-    check(f.cursor[1] == 64 && f.start[1] == 40 && pixels[102][312] == 0x41e0b0,
+    check(f.cursor[1] == TEXT_LIMIT && f.start[1] == TEXT_LIMIT-24 && pixels[102][312] == 0x41e0b0,
           "End scrolls the full line to expose the caret in the last cell");
     fields_event(&f, (struct message){PRESS,1,60,106});
-    check(f.cursor[1] == 43 && f.anchor[1] == 43,
+    check(f.cursor[1] == TEXT_LIMIT-21 && f.anchor[1] == TEXT_LIMIT-21,
           "click three cells into the scrolled line includes the hidden prefix");
     edit(&f, 102, 0);
     fields_draw(&f, &surface);
@@ -1659,10 +1681,14 @@ static void test_fields(void)
     edit(&f, 14, 0);
     check(!f.text.line[1][TEXT_LIMIT-2] && field_valid(f.text.line[1]),
           "Delete and Backspace clear removed cells");
+    char longer[TEXT_LIMIT+2];
+    memset(longer, 'a', TEXT_LIMIT+1);
+    longer[TEXT_LIMIT+1] = 0;
+    check(!field_decode(line, longer+1) && field_decode(line, longer),
+          "a field takes text up to its limit and no longer one");
     check(field_decode(line, "a\nb") && field_decode(line, "\xc0\xaf") &&
-          field_decode(line, "\xc5") && field_decode(line, "😀") &&
-          field_decode(line, "01234567890123456789012345678901234567890123456789012345678901234"),
-          "reject controls, malformed UTF-8, unsupported scalars and overlong text");
+          field_decode(line, "\xc5") && field_decode(line, "😀"),
+          "reject controls, malformed UTF-8 and unsupported scalars");
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair)) {
         check(0, "field channel");
@@ -1690,8 +1716,8 @@ static void test_fields(void)
           m.op == FIELD_KEY && m.x == 46 && d.clipboard[0] == 0x141 &&
           d.clipboard[3] == 0x17a && !d.clipboard[4],
           "Ctrl+C publishes just the reverse selection in the focused window");
-    check(fields_copy(&p.text, 2<<14, d.clipboard) < 0 &&
-          fields_copy(&p.text, 10<<7, d.clipboard) < 0 &&
+    check(fields_copy(&p.text, SELECTION(2,0,0), d.clipboard) < 0 &&
+          fields_copy(&p.text, SELECTION(0,10,0), d.clipboard) < 0 &&
           fields_copy(&p.text, 1, d.clipboard) < 0 &&
           !fields_copy(&p.text, 0, d.clipboard) && d.clipboard[0] == 0x141,
           "bad offsets, unknown rows and empty selections cannot replace clipboard");
@@ -1701,7 +1727,7 @@ static void test_fields(void)
           m.op == FIELD_KEY && !m.x && !m.y,
           "a paste dispatched after focus loss carries neither text nor shortcut");
     p.waiting = 0;
-    p.selection = (1<<14) | (1<<7);
+    p.selection = SELECTION(1,1,0);
     check(!peer_key(&p, 45, LEFT_CTRL) && !channel_read(pair[1], &m, MSG_DONTWAIT) &&
           m.op == FIELD_KEY && !m.x && !m.y && d.clipboard[0] == 0x141,
           "a cut dispatched after focus loss leaves the clipboard and selection alone");
@@ -1750,14 +1776,108 @@ static void test_pad(void)
     p.status[0] = 0;
     p.dirty = 0;
     pad_event(&p, &f, (struct message){FIELD_KEY,12,48,0});
-    check(!strcmp(p.status, "Line too long") && !p.dirty && !f.cursor[0],
-          "SlopPad reports a rejected 65th cell");
-    pad_event(&p, &f, (struct message){FIELD_KEY,13,106,LEFT_SHIFT});
-    field_decode(f.clip, "ab");
-    p.status[0] = 0;
-    pad_event(&p, &f, (struct message){FIELD_KEY,14,47,LEFT_CTRL});
-    check(!strcmp(p.status, "Line too long") && !p.dirty && f.cursor[0] == 1 &&
-          !f.anchor[0], "SlopPad reports oversize paste and keeps selection");
+    check(p.status[0] && p.notice == PAD_FULL && !p.dirty && !f.cursor[0] && p.count == PAD_LINES &&
+          p.lines[p.row][TEXT_LIMIT-1] == 'a' && p.lines[p.row+1][0] == 0x17a,
+          "a full note refuses a letter, says so and changes nothing");
+    pad_event(&p, &f, (struct message){FIELD_KEY,13,103,0});
+    pad_event(&p, &f, (struct message){FIELD_KEY,14,48,0});
+    check(!p.status[0] && p.notice == PAD_FULL, "typing elsewhere does not hide that the note is full");
+    pad_event(&p, &f, (struct message){FIELD_KEY,15,14,0});
+    pad_event(&p, &f, (struct message){FIELD_KEY,16,14,0});
+    check(p.count == PAD_LINES-1 && !p.notice, "a note with room again says nothing");
+}
+
+static void letters(struct pad *p, struct fields *f, unsigned code, unsigned n)
+{
+    while (n--)
+        pad_event(p, f, (struct message){FIELD_KEY,1,code,0});
+}
+
+static unsigned line_length(const struct pad *p, unsigned row)
+{
+    unsigned n = 0;
+    while (n < TEXT_LIMIT && p->lines[row][n])
+        n++;
+    return n;
+}
+
+/* The desktop asks before it ends if one of these is true. */
+static void test_unsaved(void)
+{
+    static uint32_t screen[640*480], slot[2][CLIENT_W*CLIENT_H];
+    struct session session = {.apps = {app_find("pad")}};
+    struct desktop d;
+    struct field_text text = {0};
+    struct message m;
+    int pair[2];
+    if (desktop_init(&d, (struct plane){screen,640*480,640,480,640}, &session)) {
+        check(0, "unsaved text desktop");
+        return;
+    }
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair)) {
+        check(0, "unsaved text channel");
+        desktop_destroy(&d);
+        return;
+    }
+    struct peer p = {.fd=pair[0], .pixels={slot[0],slot[1]}, .fields=1, .pad=1, .owner=&d,
+                     .serial=1, .waiting=1, .window=1, .width=CLIENT_W, .wanted_w=CLIENT_W,
+                     .height=CLIENT_H, .wanted_h=CLIENT_H};
+    check(!channel_write(pair[1], (struct message){FIELD_COMMIT,1,0,0}, &text) &&
+          !peer_dispatch(&p, &d, 1) && !peer_unsaved(&p), "a blank note can be left");
+    check(!peer_key(&p, 30, 0) && peer_unsaved(&p), "a letter on its way is not saved");
+    text.line[0][0] = 'a';
+    check(!channel_write(pair[1], (struct message){FIELD_COMMIT,2,1,SELECTION(0,1,1)|UNSAVED}, &text) &&
+          !peer_dispatch(&p, &d, 1) && !p.waiting && p.selection == SELECTION(0,1,1) &&
+          peer_unsaved(&p), "SlopPad says that its text is not saved");
+    check(!peer_key(&p, 31, LEFT_CTRL) &&
+          !channel_write(pair[1], (struct message){FIELD_COMMIT,3,0,SELECTION(0,1,1)}, &text) &&
+          !peer_dispatch(&p, &d, 1) && !peer_unsaved(&p), "after saving it can be left");
+    p.pad = 0;
+    check(!peer_key(&p, 30, 0) && !peer_unsaved(&p) &&
+          !channel_write(pair[1], (struct message){FIELD_COMMIT,4,1,UNSAVED}, &text) &&
+          peer_dispatch(&p, &d, 1) < 0, "only SlopPad has text to save");
+    while (!channel_read(pair[1], &m, MSG_DONTWAIT))
+        continue;
+    check(!close(pair[0]) && !close(pair[1]), "close unsaved text sockets");
+    desktop_destroy(&d);
+}
+
+/* Nothing that is typed or pasted into a full line may be lost. */
+static void test_pad_overflow(void)
+{
+    static struct pad p;
+    static struct fields f;
+    letters(&p, &f, 30, 200);
+    check(p.count == 1 && line_length(&p, 0) == 200 && !p.notice, "a line holds a whole paragraph");
+    letters(&p, &f, 30, TEXT_LIMIT-200);
+    check(p.count == 1 && !p.notice, "a line can be filled to its limit");
+    letters(&p, &f, 48, 3);
+    check(p.count == 2 && p.row == 1 && line_length(&p, 0) == TEXT_LIMIT &&
+          p.lines[1][0] == 'b' && line_length(&p, 1) == 3 && p.notice == PAD_WENT_ON &&
+          f.text.line[1][0] == '2', "typing goes on in the next line, and the notice stays");
+    /* In the middle of the full line. */
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,103,0});
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,102,0});
+    letters(&p, &f, 106, 2);
+    letters(&p, &f, 46, 2);
+    check(p.count == 3 && p.row == 0 && line_length(&p, 0) == 4 && p.lines[0][3] == 'c' &&
+          f.cursor[0] == 4 && line_length(&p, 1) == TEXT_LIMIT-2 && p.lines[2][0] == 'b',
+          "a letter in the middle of a full line moves the rest down");
+    /* Two half lines and a paste that fits in neither. */
+    memset(&p, 0, sizeof p);
+    memset(&f, 0, sizeof f);
+    letters(&p, &f, 30, 600);
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,102,0});
+    letters(&p, &f, 106, 300);
+    for (unsigned i = 0; i < TEXT_LIMIT; i++)
+        f.clip[i] = 'z';
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,47,LEFT_CTRL});
+    check(p.count == 3 && p.row == 1 && line_length(&p, 0) == 300 && f.cursor[0] == TEXT_LIMIT &&
+          line_length(&p, 1) == TEXT_LIMIT && p.lines[1][0] == 'z' && line_length(&p, 2) == 300,
+          "a long paste gets a line of its own");
+    pad_event(&p, &f, (struct message){FIELD_KEY,1,47,LEFT_CTRL});
+    check(p.count == 4 && p.row == 2 && line_length(&p, 2) == TEXT_LIMIT && line_length(&p, 3) == 300,
+          "a paste at the end of a full line needs one line more");
 }
 
 static void test_pad_save(void)
@@ -1878,6 +1998,30 @@ static int denied_get(struct automation *ui, int fd, char *id)
          read(errors[0], output, sizeof output) == sizeof expected-1 &&
          !memcmp(output, expected, sizeof expected-1);
     return !close(errors[0]) && ok;
+}
+
+/* The test is the program that is started here: see main. */
+static void test_start(void)
+{
+    struct peer p = {.fd = -1};
+    struct message m;
+    char why[72];
+    int ok = !peer_start(&p, app_find("counter"), -1);
+    struct pollfd fd = {p.fd, POLLIN, 0};
+    check(ok && poll(&fd, 1, 5000) == 1 && !channel_read(p.fd, &m, MSG_DONTWAIT) && m.op == HELLO,
+          "a window runs this very program, wherever its file is");
+    (void)peer_stop(&p);
+    ok = !peer_start(&p, app_find("terminal"), -1);
+    fd.fd = p.fd;
+    ok = ok && poll(&fd, 1, 5000) == 1 && channel_read(p.fd, &m, MSG_DONTWAIT) < 0;
+    int status = peer_stop(&p);
+    peer_reason(status, why, sizeof why);
+    check(ok && WIFEXITED(status) && WEXITSTATUS(status) == NO_TERMINAL && strstr(why, "/dev/pts"),
+          "a window that cannot start leaves its reason");
+    peer_reason(127<<8, why, sizeof why);
+    ok = strstr(why, "cannot be started") != NULL;
+    peer_reason(SIGKILL, why, sizeof why);
+    check(ok && !strcmp(why, "Its program was ended by signal 9."), "reasons for a failed start");
 }
 
 static void test_grants(void)
@@ -2181,9 +2325,342 @@ static void test_manager(void)
           "retained sunset and three ridges reappear after all windows close");
     panel_key(&d, 59);
     panel_key(&d, 103);
+    check(d.menu == APP_COUNT+1, "the menu has one row after the programs");
     panel_key(&d, 28);
     check(d.action == MENU_EXIT && !d.menu, "system menu wraps to exit");
+    d.action = 0;
+    panel_key(&d, 59);
+    panel_ask(&d);
+    desktop_present(&d);
+    check(d.asking == ASK_STAY && !d.menu && pixels[(174+72+4)*640+80+20] == 0x087f85 &&
+          pixels[(174+72+4)*640+80+248] == 0x344968,
+          "the question closes the menu and selects the harmless answer");
+    check(panel_key(&d, 30) && panel_key(&d, 59) && !d.menu && d.asking == ASK_STAY,
+          "no other key passes the question");
+    panel_key(&d, 28);
+    check(!d.asking && !d.action, "Enter alone goes back");
+    panel_ask(&d);
+    panel_key(&d, 15);
+    panel_key(&d, 1);
+    check(!d.asking && !d.action, "Esc goes back whatever is selected");
+    panel_ask(&d);
+    panel_key(&d, 106);
+    panel_key(&d, 28);
+    check(!d.asking && d.action == DISCARD, "the keyboard can choose to exit");
+    d.action = 0;
+    panel_ask(&d);
+    click_at(&d, 20, 400);
+    check(d.asking && !d.action, "a click beside the question does nothing");
+    click_at(&d, 100, 260);
+    check(!d.asking && !d.action, "a click can go back");
+    panel_ask(&d);
+    click_at(&d, 340, 260);
+    check(!d.asking && d.action == DISCARD, "a click can exit");
+    d.action = 0;
+    panel_tell(&d, "slopsh", "a reason");
+    panel_key(&d, 15);
+    check(d.asking == NOTICE && !strcmp(d.why, "a reason") && panel_key(&d, 30),
+          "a notice stays until it is closed");
+    panel_ask(&d);
+    panel_tell(&d, "slopsh", "another");
+    check(d.asking == ASK_STAY, "a notice does not replace the question");
+    panel_key(&d, 1);
+    panel_tell(&d, "slopsh", "a reason");
+    click_at(&d, 100, 260);
+    check(!d.asking && !d.action, "a click closes the notice");
     desktop_destroy(&d);
+}
+
+/* Devices are socket pairs here: the test writes what the kernel would send. */
+static void feed_at(int fd, long sec, long usec, unsigned type, unsigned code, int value)
+{
+    struct event e = {sec, usec, (unsigned short)type, (unsigned short)code, value};
+    if (write(fd, &e, sizeof e) != sizeof e)
+        check(0, "write an input event");
+}
+
+static void feed(int fd, unsigned type, unsigned code, int value)
+{
+    feed_at(fd, 0, 0, type, code, value);
+}
+
+static struct input_event events[INPUT_EVENTS];
+
+static unsigned take(struct input *in)
+{
+    struct pollfd fds[INPUT_FDS];
+    input_fds(in, fds);
+    return poll(fds, INPUT_FDS, 0) < 0 ? 0 : input_read(in, fds, events);
+}
+
+static int is(unsigned i, unsigned type, unsigned code, int value, unsigned mods)
+{
+    return events[i].type == type && events[i].code == code && events[i].value == value &&
+           events[i].mods == mods;
+}
+
+static void test_input(void)
+{
+    enum { A, B, MOUSE, OTHER, DEVICES };
+    int pair[DEVICES][2], channel[2];
+    static struct input in;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, channel)) {
+        check(0, "input channel");
+        return;
+    }
+    input_init(&in, channel[0]);
+    int ok = 1;
+    for (unsigned i = 0; i < DEVICES; i++)
+        ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
+              !input_add(&in, pair[i][0], i < MOUSE ? INPUT_KEYS : INPUT_POINTER, NULL);
+    check(ok && input_kinds(&in) == (INPUT_KEYS | INPUT_POINTER) && !take(&in),
+          "two keyboards and two mice, all quiet");
+    feed(pair[A][1], 1, 42, 1);
+    feed(pair[A][1], 0, 0, 0);
+    feed(pair[B][1], 1, 30, 1);
+    feed(pair[B][1], 1, 30, 2);
+    feed(pair[B][1], 1, 30, 0);
+    check(take(&in) == 2 && is(0, 1, 30, 1, LEFT_SHIFT) && is(1, 1, 30, 2, LEFT_SHIFT),
+          "Shift on one keyboard holds for a key of the other");
+    feed(pair[A][1], 1, 56, 1);
+    check(!take(&in) && !close(pair[A][1]) && !take(&in) && in.devices[A].fd < 0,
+          "a keyboard that is pulled out is dropped, not the session");
+    feed(pair[B][1], 1, 30, 1);
+    check(take(&in) == 1 && is(0, 1, 30, 1, 0), "its held modifiers are released");
+    feed(pair[B][1], 1, 29, 1);
+    feed(pair[B][1], 0, 3, 0);
+    feed(pair[B][1], 1, 30, 1);
+    feed(pair[B][1], 0, 0, 0);
+    feed(pair[B][1], 1, 48, 1);
+    check(take(&in) == 1 && is(0, 1, 48, 1, 0),
+          "after a dropped report the keyboard starts again without modifiers");
+    feed(pair[MOUSE][1], 2, 0, 5);
+    feed(pair[MOUSE][1], 1, 272, 1);
+    feed(pair[MOUSE][1], 0, 0, 0);
+    check(take(&in) == 3 && is(0, 2, 0, 5, 0) && is(1, 1, 272, 1, 0) && is(2, 0, 0, 0, 0),
+          "a mouse passes its movement and button");
+    feed(pair[OTHER][1], 1, 272, 1);
+    feed(pair[OTHER][1], 1, 272, 0);
+    check(!take(&in), "the other mouse does not release a held button");
+    check(!close(pair[MOUSE][1]) && take(&in) == 2 && is(0, 1, 272, 0, 0) && is(1, 0, 0, 0, 0) &&
+          input_kinds(&in) == (INPUT_KEYS | INPUT_POINTER),
+          "a mouse that is pulled out releases its button");
+    feed(pair[OTHER][1], 0, 3, 0);
+    feed(pair[OTHER][1], 2, 0, 9);
+    feed(pair[OTHER][1], 0, 0, 0);
+    check(take(&in) == 2 && is(0, 0, 3, 0, 0) && is(1, 0, 0, 0, 0),
+          "a dropped mouse report cancels a drag and nothing else");
+
+    feed(pair[B][1], 1, 58, 1);
+    feed(pair[B][1], 1, 58, 0);
+    feed(pair[B][1], 1, 30, 1);
+    check(take(&in) == 1 && is(0, 1, 30, 1, CAPS_LOCK) && in.locks == CAPS_LOCK,
+          "Caps Lock stays on after its key is released");
+    feed(pair[B][1], 1, 58, 1);
+    feed(pair[B][1], 1, 58, 2);
+    feed(pair[B][1], 1, 42, 1);
+    feed(pair[B][1], 1, 71, 1);
+    feed(pair[B][1], 1, 76, 1);
+    feed(pair[B][1], 1, 69, 1);
+    feed(pair[B][1], 1, 71, 1);
+    feed(pair[B][1], 1, 76, 2);
+    feed(pair[B][1], 1, 42, 0);
+    feed(pair[B][1], 1, 78, 1);
+    feed(pair[B][1], 1, 74, 1);
+    feed(pair[B][1], 1, 98, 1);
+    feed(pair[B][1], 1, 96, 1);
+    check(take(&in) == 7 && in.locks == NUM_LOCK && is(0, 1, 102, 1, LEFT_SHIFT) &&
+          is(1, 1, 8, 1, 0) && is(2, 1, 6, 2, 0) && is(3, 1, 13, 1, LEFT_SHIFT) &&
+          is(4, 1, 12, 1, 0) && is(5, 1, 53, 1, 0) && is(6, 1, 28, 1, 0),
+          "the number pad moves without Num Lock and types with it, also with Shift");
+
+    int tablet[2];
+    int range[2][3] = {{0, 32767, 16384}, {-100, 100, 0}};
+    in.size[0] = 1280;
+    in.size[1] = 800;
+    check(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, tablet) &&
+          !input_add(&in, tablet[0], INPUT_POINTER, range), "a tablet joins the mouse");
+    feed(tablet[1], 3, 1, -100);
+    feed(tablet[1], 3, 24, 7);
+    feed(tablet[1], 0, 0, 0);
+    check(take(&in) == 3 && is(0, 3, 0, 640, 0) && is(1, 3, 1, 0, 0) && is(2, 0, 0, 0, 0),
+          "a tablet that moved on one axis gives its place on both");
+    feed(tablet[1], 3, 0, 32767);
+    feed(tablet[1], 3, 1, 200);
+    check(take(&in) == 4 && is(0, 3, 0, 1279, 0) && is(1, 3, 1, 0, 0) && is(2, 3, 0, 1279, 0) &&
+          is(3, 3, 1, 799, 0),
+          "a tablet's range covers the screen, and nothing goes beyond it");
+    feed(pair[OTHER][1], 3, 0, 5);
+    check(!take(&in) && !close(tablet[1]) && !take(&in), "a mouse has no position; the tablet goes");
+
+    int again[2];
+    check(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, again) &&
+          !input_add(&in, again[0], INPUT_POINTER, NULL), "a mouse can come back");
+    feed(again[1], 2, 1, -3);
+    check(take(&in) == 1 && is(0, 2, 1, -3, 0), "and is used again");
+    for (unsigned i = 0; i < 40; i++)
+        feed(again[1], 2, 0, 1);
+    check(!input_drain(&in) && !take(&in), "drain leaves nothing from before the login");
+    unsigned free_slots = 0;
+    for (unsigned i = 0; i < INPUTS; i++)
+        free_slots += in.devices[i].fd < 0;
+    for (unsigned i = 0; i < free_slots; i++)
+        ok &= !input_add(&in, fcntl(again[0], F_DUPFD_CLOEXEC, 0), INPUT_POINTER, NULL);
+    int extra[3][2], first = -1;
+    for (unsigned round = 0; round < 40; round++) {
+        for (unsigned i = 0; i < 3; i++)
+            ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, extra[i]) &&
+                  input_add(&in, extra[i][0], INPUT_KEYS, NULL) < 0;
+        first = first < 0 ? extra[0][0] : first;
+        feed(extra[1][1], 1, 30, 1);
+        ok &= in.refused == 3 && extra[0][0] == first && !take(&in) && in.refused == 3 &&
+              !close(extra[0][1]) && !take(&in) && in.refused == 2 &&
+              fcntl(extra[0][0], F_GETFD) < 0 && fcntl(extra[1][0], F_GETFD) >= 0 &&
+              !close(extra[2][1]) && !close(extra[1][1]) && !take(&in) && !in.refused &&
+              fcntl(extra[1][0], F_GETFD) < 0 && fcntl(extra[2][0], F_GETFD) < 0;
+    }
+    check(ok, "devices above the limit stay open, so they stay grabbed, and are closed when they go");
+    for (unsigned i = 0; i < INPUTS; i++)
+        if (in.devices[i].fd >= 0)
+            ok &= !close(in.devices[i].fd);
+    check(ok && !close(pair[B][1]) && !close(pair[OTHER][1]) && !close(again[1]) &&
+          !close(channel[0]) && !close(channel[1]), "close input fixtures");
+}
+
+/* A key that was pressed while Shift was down on the other keyboard, all read at once. */
+static void test_input_order(void)
+{
+    for (unsigned shift = 0; shift < 2; shift++) {
+        static struct input in;
+        int pair[2][2], ok = 1;
+        input_init(&in, -1);
+        for (unsigned i = 0; i < 2; i++)
+            ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
+                  !input_add(&in, pair[i][0], INPUT_KEYS, NULL);
+        int down = pair[shift][1], keys = pair[!shift][1];
+        feed_at(down, 1, 999999, 1, 42, 1);
+        feed_at(down, 1, 999999, 0, 0, 0);
+        feed_at(keys, 2, 200, 1, 30, 1);
+        feed_at(keys, 2, 200, 0, 0, 0);
+        ok &= take(&in) == 1 && is(0, 1, 30, 1, LEFT_SHIFT);
+        feed_at(down, 2, 300, 1, 42, 0);
+        ok &= !take(&in);
+        feed_at(keys, 2, 500, 1, 30, 1);
+        feed_at(keys, 2, 700, 1, 48, 1);
+        feed_at(down, 2, 400, 1, 42, 1);
+        feed_at(down, 2, 600, 1, 42, 0);
+        ok &= take(&in) == 2 && is(0, 1, 30, 1, LEFT_SHIFT) && is(1, 1, 48, 1, 0);
+        check(ok, shift ? "Shift on the second keyboard holds for the keys of the first at that time"
+                        : "Shift on the first keyboard holds for the keys of the second at that time");
+        /* More than one batch: the release comes after all of the keys, although it is read first. */
+        feed_at(down, 3, 0, 1, 42, 1);
+        for (unsigned i = 0; i < 3*INPUT_BATCH; i++)
+            feed_at(keys, 3, 1+i, 1, 30, 2);
+        feed_at(down, 3, 999, 1, 42, 0);
+        ok = take(&in) == 3*INPUT_BATCH;
+        for (unsigned i = 0; i < 3*INPUT_BATCH; i++)
+            ok &= is(i, 1, 30, 2, LEFT_SHIFT);
+        /* A keyboard that goes: what was typed before counts. */
+        feed_at(down, 4, 0, 1, 42, 1);
+        feed_at(keys, 4, 1, 1, 30, 1);
+        ok &= !close(down) && take(&in) == 1 && is(0, 1, 30, 1, LEFT_SHIFT) && !take(&in);
+        feed_at(keys, 4, 2, 1, 30, 1);
+        ok &= take(&in) == 1 && is(0, 1, 30, 1, 0);
+        check(ok, "the order also holds over many events, and until a keyboard is pulled out");
+        ok = !close(keys) && !take(&in) && !input_kinds(&in);
+        check(ok, "both keyboards are gone");
+    }
+}
+
+/* 40 repeats of a key more than one input_read handles, in one write: a socket holds few small ones. */
+static void feed_many(int fd, long sec)
+{
+    static struct event e[INPUT_TURN+40];
+    for (unsigned i = 0; i < INPUT_TURN+40; i++)
+        e[i] = (struct event){sec, i, 1, 30, 2};
+    if (write(fd, e, sizeof e) != sizeof e)
+        check(0, "write many input events");
+}
+
+/* More at once than one input_read handles, on every device that fits. The presses must come in their
+ * order: 8 times B, then A while Shift is down on another keyboard, then `later` keys without it. */
+static void test_input_full(void)
+{
+    for (unsigned shift = 0; shift < 2; shift++) {
+        static struct input in;
+        int pair[INPUTS][2], ok = 1;
+        unsigned later = 0, got = 0, turns = 0, right = 0;
+        input_init(&in, -1);
+        for (unsigned i = 0; i < INPUTS; i++)
+            ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
+                  !input_add(&in, pair[i][0], INPUT_KEYS, NULL);
+        int down = pair[shift][1], keys = pair[!shift][1];
+        for (unsigned i = 0; i < 16; i++) {
+            feed_at(down, 0, 2*i, 1, 48, !(i%2));
+            feed_at(down, 0, 2*i, 0, 0, 0);
+        }
+        for (unsigned i = 0; i < 2; i++) {
+            feed_at(down, 0, i ? 300 : 100, 1, 42, !i);
+            feed_at(down, 0, i ? 300 : 100, 0, 0, 0);
+        }
+        feed_at(keys, 0, 200, 1, 30, 1);
+        feed_at(keys, 0, 200, 0, 0, 0);
+        for (unsigned i = 0; i < 16; i++)
+            for (unsigned j = 1; j < INPUTS; j++) {
+                int fd = j == 1 ? keys : pair[j][1];
+                if (fd == keys && i == 15)
+                    continue;
+                feed_at(fd, 0, 500+later, 1, 16 + later%10, 1);
+                feed_at(fd, 0, 500+later++, 0, 0, 0);
+            }
+        do {
+            unsigned count = take(&in);
+            for (unsigned i = 0; i < count; i++, got++)
+                right += got < 8 ? is(i, 1, 48, 1, 0) : got == 8 ? is(i, 1, 30, 1, LEFT_SHIFT) :
+                         is(i, 1, 16 + (got-9)%10, 1, 0);
+            turns++;
+        } while (!input_wait(&in, -1) && turns < 9);
+        ok &= turns == 2 && got == 9+later && right == got && !take(&in);
+        const unsigned char *left = (const unsigned char *)in.devices[0].batch;
+        for (size_t i = 0; i < sizeof in.devices[0].batch; i++)
+            ok &= !left[i];
+        check(ok, shift ? "with all devices full, Shift on the second keyboard comes before the key"
+                        : "with all devices full, Shift on the first keyboard comes before the key");
+        feed_many(keys, 1);
+        ok = !close(keys) && take(&in) == INPUT_TURN && take(&in) == 40 &&
+             in.devices[!shift].fd >= 0 && !take(&in) && in.devices[!shift].fd < 0;
+        check(ok, "a keyboard that goes is dropped only after all that was typed on it");
+        feed_many(down, 2);
+        feed_at(pair[2][1], 3, 0, 1, 30, 1);
+        ok = take(&in) == INPUT_TURN && !input_wait(&in, -1) && !input_drain(&in) &&
+             input_wait(&in, -1) == -1 && !take(&in);
+        for (unsigned i = 0; i < INPUTS; i++)
+            ok &= i == !shift || !close(pair[i][1]);
+        check(ok && !take(&in) && !input_kinds(&in), "drain also forgets what was read before");
+    }
+}
+
+static void test_keys(void)
+{
+    static const char pad[] = "789-456+1230.";
+    uint32_t c;
+    int ok = 1;
+    for (unsigned i = 0; pad[i]; i++) {
+        unsigned mods = NUM_LOCK | RIGHT_SHIFT, code = keypad_key(71+i, &mods);
+        ok &= term_key(code, mods, &c) == 1 && c == (unsigned char)pad[i];
+    }
+    check(ok, "each key of the number pad types its sign");
+    check(term_key(30, CAPS_LOCK, &c) == 1 && c == 'A' &&
+          term_key(30, CAPS_LOCK|LEFT_SHIFT, &c) == 1 && c == 'a' &&
+          term_key(2, CAPS_LOCK, &c) == 1 && c == '1' &&
+          term_key(46, CAPS_LOCK|LEFT_CTRL, &c) == 1 && c == 3 &&
+          term_key(38, CAPS_LOCK|ALTGR, &c) == 2 && c == 0x81c5,
+          "Caps Lock changes letters, also Polish ones, and nothing else");
+    struct fields f = {0};
+    edit(&f, 30, CAPS_LOCK);
+    edit(&f, 105, CAPS_LOCK);
+    check(f.text.line[0][0] == 'A' && !f.cursor[0] && !f.anchor[0],
+          "Caps Lock types a capital in a field and does not select");
 }
 
 static void test_desktop(void)
@@ -2214,6 +2691,14 @@ static void test_desktop(void)
     desktop_present(&d);
     check(d.x == 639 && d.y == 479 && !pixels[641*480-1] &&
           d.scene.stack[2].x == 210, "cursor clips at bottom right without moving window");
+    desktop_mouse(&d, 3, 0, 100);
+    desktop_mouse(&d, 3, 1, 470);
+    desktop_mouse(&d, 3, 0, 639);
+    check(d.x == 639 && d.y == 479, "a tablet's position waits for the complete report");
+    desktop_mouse(&d, 0, 0, 0);
+    check(d.x == 639 && d.y == 470, "a tablet puts the pointer where it says");
+    desktop_mouse(&d, 3, 1, 479);
+    desktop_mouse(&d, 0, 0, 0);
     desktop_mouse(&d, 2, 0, -600);
     desktop_mouse(&d, 2, 1, -400);
     desktop_mouse(&d, 1, 272, 1);
@@ -2392,6 +2877,11 @@ int main(int argc, char **argv)
         return login_fixture(argv[2], (int)number(argv[3]));
     if ((argc == 4 || argc == 5) && !strcmp(argv[1], "--path"))
         return path_fixture(argv[2], argv[3], argv[4]);
+    /* The clients of test_start. */
+    if (argc == 2 && !strcmp(argv[1], "counter"))
+        return channel_send(CHANNEL_FD, (struct message){HELLO,1,3,3}) != 0;
+    if (argc == 2 && !strcmp(argv[1], "terminal"))
+        return NO_TERMINAL;
     if (argc == 2 && !strcmp(argv[1], "--png"))
         return decoder_fixture(1);
     if (argc == 2 && !strcmp(argv[1], "--inflate"))
@@ -2406,17 +2896,25 @@ int main(int argc, char **argv)
     test_input_recovery();
     test_apps();
     test_grants();
+    test_start();
     test_fields();
     test_files();
     test_pad();
+    test_pad_overflow();
+    test_unsaved();
     test_pad_save();
     test_scanout();
+    test_card();
     test_surface();
     test_terminal_font();
     test_terminal();
     test_resize();
     check(lifecycle_fuzz(), "128 display lifetimes: resize, focus, invalid commits and exit");
     test_desktop();
+    test_input();
+    test_input_order();
+    test_input_full();
+    test_keys();
     test_manager();
     test_scene();
     test_colors_and_fill();

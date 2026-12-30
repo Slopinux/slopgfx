@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -39,7 +40,9 @@ static void launch(int connection, int slot, const struct application *app, int 
             !close_range(grant < 0 ? 5 : 6, UINT32_MAX, 0) &&
             !prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) &&
             !prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0))
-            execve("/bin/slopgfx", args, env);
+            /* This program, wherever it is: SPAM puts it into its profile, and a new version may
+             * have replaced the file since the desktop started. */
+            execve("/proc/self/exe", args, env);
         if (permit >= 0)
             (void)close(permit);
         (void)close(buffer);
@@ -85,18 +88,36 @@ failed:
     return -1;
 }
 
-void peer_stop(struct peer *p)
+int peer_stop(struct peer *p)
 {
+    int status = 0;
     if (p->fd < 0)
-        return;
+        return 0;
     (void)close(p->fd);
     (void)munmap((void *)p->pixels[0], POOL_BYTES);
-    /* Only unreaped children created above, including a stopped client. */
+    /* Only unreaped children created above, including a stopped client. One that has ended by
+     * itself keeps its own status. */
     if (p->pid > 0 && (!kill(p->pid, SIGKILL) || errno == ESRCH)) {
-        while (waitpid(p->pid, NULL, 0) < 0 && errno == EINTR)
+        while (waitpid(p->pid, &status, 0) < 0 && errno == EINTR)
             continue;
     }
     *p = (struct peer){.fd = -1};
+    return status;
+}
+
+void peer_reason(int status, char *out, size_t size)
+{
+    int n;
+    if (WIFSIGNALED(status))
+        n = snprintf(out, size, "Its program was ended by signal %d.", WTERMSIG(status));
+    else if (WEXITSTATUS(status) == NO_TERMINAL)
+        n = snprintf(out, size, "It needs /dev/pts, which is not mounted or not open to users.");
+    else if (WEXITSTATUS(status) == 127)
+        n = snprintf(out, size, "/proc/self/exe cannot be started.");
+    else
+        n = snprintf(out, size, "Its program ended with status %d.", WEXITSTATUS(status));
+    if (n < 0 && size)
+        out[0] = 0;
 }
 
 int peer_closing(const struct peer *p)
@@ -186,6 +207,11 @@ int peer_close(struct peer *p, int64_t now)
     return next_request(p);
 }
 
+int peer_unsaved(const struct peer *p)
+{
+    return p->fd >= 0 && p->pad && (p->unsaved || p->waiting || p->queued);
+}
+
 int peer_resizing(const struct peer *p)
 {
     return p->configuring || p->wanted_w != p->width || p->wanted_h != p->height;
@@ -270,8 +296,11 @@ int peer_dispatch(struct peer *p, struct desktop *d, unsigned id)
         p->readable = 1;
         return next_request(p);
     }
+    int unsaved = p->pad && (m.y & UNSAVED);
+    if (unsaved)
+        m.y &= ~UNSAVED;
     unsigned commit = p->files ? FILES_COMMIT : p->fields ? FIELD_COMMIT : COMMIT;
-    if (!p->waiting || m.op != commit || m.serial != p->serial || (p->pad && m.y >> 14) ||
+    if (!p->waiting || m.op != commit || m.serial != p->serial || (p->pad && m.y >> 20) ||
         m.x != p->writable || (p->fields ? fields_copy(&text, m.y, NULL) :
                                p->files ? m.y > 1 : !p->counter && m.y))
         return -1;
@@ -291,6 +320,7 @@ int peer_dispatch(struct peer *p, struct desktop *d, unsigned id)
         if (p->fields) {
             p->text = text;
             p->selection = m.y;
+            p->unsaved = unsaved;
         } else {
             if (p->files)
                 p->text = text;

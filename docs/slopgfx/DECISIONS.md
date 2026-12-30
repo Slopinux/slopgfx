@@ -649,3 +649,114 @@ can keep running as uid 65534 with the serial console open. Avoid background job
   check positions and colours. SlopFiles shows the host's `/` and the terminal needs
   `/bin/slopsh`, so neither is in this test. Errors with real devices are found only by
   `run-test-gfx`, after a release or with a package made for the test.
+
+## slopgfx-002 — The supervisor opens the input devices, the renderer keeps them
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces how D-174 finds
+  its keyboard and mouse.
+- **Problem:** the renderer took the first keyboard and the first mouse and ended when one of them
+  was pulled out. It drops root before it handles events, so it cannot open a device that is
+  plugged in later. It must not get that right.
+- **Choice:** the supervisor, which is root and stays so, opens every device that types or points,
+  grabs it and passes the open descriptor to the renderer over a private socket pair. It then closes its
+  own copy. So the renderer gets the same as before, a grabbed keyboard or mouse opened for
+  reading, and no path or right to open another file. The grab belongs to the descriptor: it
+  ends with the renderer, also after a crash. The supervisor takes nothing from the renderer
+  but one byte that means "look again", which is needed at the start and after a login.
+- **New devices:** the kernel announces them on a netlink socket (`KOBJECT_UEVENT`), after it has
+  made the file in `/dev/input`. Nothing runs while nothing is plugged in. A device that is already grabbed is
+  skipped, because the kernel refuses a second grab, so no list of names is needed.
+- **Tablets:** a device with a left button and a range on both `ABS` axes. Its range covers the whole
+  screen. A touchpad has such axes too, but a place on it is not one on the screen, so a device
+  that reports a finger (`BTN_TOOL_FINGER`) is not taken as a tablet.
+- **State:** each device has its own held modifiers, mouse button and dropped-report flag. Shift on
+  one keyboard counts for all. When a device goes, what was held on it is released.
+- **Order:** what is waiting on all devices is handled by the time that the kernel gave to each event, so a key means
+  what Shift was at that moment, whichever keyboard has it. For that the next event of every device must be
+  known before one is handled. So each device has a queue of 32 events in the renderer, and an empty one is
+  filled first. One look handles at most 512 events; the rest stays in the queues, and `poll` then does not
+  wait. Each event is wiped after its use, because it may be a letter of a password.
+- **Limit:** 16 devices. Up to 16 more stay open and grabbed but unused until they are pulled out, so what is typed
+  on them does not reach the console. With even more the desktop ends, and the grabs with it.
+- **Alternatives:** looking at `/dev/input` at intervals costs time while idle. A group that may read
+  `/dev/input` would let every program of that user read all keys. `inotify` is not in `sloplibc`.
+
+## slopgfx-003 — Caps Lock and Num Lock are kept in the renderer, without the lights
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review.
+- **Problem:** the kernel's text console handles the locks and their lights, but it sees no key of
+  a grabbed keyboard.
+- **Choice:** one state for all keyboards, kept beside the devices. It starts as the lights are, so it is the
+  state of the text console. A key of the number pad becomes the main key with the same
+  meaning before any window, the menu, the viewer or the login sees it. The panel shows both locks.
+- **The lights do not follow.** To switch one, a program must write to the device, and whoever may
+  write can also send keys as if somebody typed them, later also to the root console. The
+  renderer does not get that right for a light.
+
+## slopgfx-004 — A line has 1000 characters, and longer text goes on in the next line
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces the 64 cells of
+  D-210 to D-213.
+- **Problem:** SlopPad threw away what was typed after 64 characters, and the message disappeared
+  at the next key.
+- **Choice:** one limit for a line everywhere, `TEXT_LIMIT` in `channel.h`: SlopPad, Text Fields, the
+  clipboard, the paths of SlopFiles and `slopui`. So `pad/main/line` still reads and sets a whole line,
+  and what one window copies fits in the other. A message with text has 4028 bytes. The
+  offsets of a selection have ten bits each, which allows up to 1023.
+- **More than a line:** SlopPad breaks the line at the caret and puts the text at the end of the first
+  part, at the start of the rest, or in a line of its own between them. It does this in one
+  step or, if the note has not enough lines left, not at all.
+- **Alternative:** wrapping at the edge of the window. Then a line of the file is not a line of the
+  screen, and moving, clicking and `pad/main/number` need another model. That can come later.
+
+## slopgfx-005 — F2 goes back to the console, not to tty2
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces the handling of F2 in D-174
+  and D-206.
+- **Problem:** nothing runs on tty2 in our images. F2 showed a black screen, and nothing said that Alt-F1
+  goes back. With `--live` it already returned to the console, but the menu still said "Switch
+  to tty2".
+- **Choice:** F2 ends the desktop or the viewer and leaves tty1 active, always. The menu has one row
+  less, and "Exit desktop" names the key and where it goes. Whoever wants another console can
+  press Alt-F2 there.
+
+## slopgfx-006 — Esc belongs to the window, and unsaved text is asked about
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. **The owners may prefer another
+  key.** It is in one place, `interact()` in `seat.c`, and in the row of the menu.
+- **Problem:** people press Esc by habit. One press ended the desktop with all windows, also with an
+  unsaved note.
+- **Choice:** Esc goes to the window in front. The terminal passes it to its program. The desktop ends with
+  "Exit desktop" in the menu, F2 or Ctrl-Alt-Backspace. All three can be used without a mouse.
+- **Unsaved text:** each frame of SlopPad says whether its text is saved. If it is not, or if a key is still
+  on its way to SlopPad, the desktop asks. The answer that loses nothing is selected, so Enter twice
+  by habit is harmless. While the question is open, no key reaches a window.
+- **Not covered:** closing only the window of SlopPad, a stop from outside (a signal or a change of the
+  console), and what a program in the terminal has not saved.
+- Esc still leaves the image viewer, the benchmark and the login, where it loses nothing.
+
+## slopgfx-007 — A window is started through /proc/self/exe
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces the fixed path of D-179.
+- **Problem:** the renderer started `/bin/slopgfx` for each window. From SPAM's profile there is no such
+  file, so no window opened, and nothing said why.
+- **Choice:** `/proc/self/exe`. It leads to the file that is running, also for the unprivileged user when a
+  directory on the way is closed to it, and also when an update has replaced the file. So both sides
+  of the private protocol are always the same version. It is still a constant: no name from outside reaches `exec`.
+- **Alternative:** the path in `argv[0]`. It can be anything, needs a search in `PATH`, and leads to the new
+  file after an update.
+- **Failures:** the desktop reads how the client ended. If it never showed a frame, a box and stderr say
+  why. A terminal without `/dev/pts` has an exit status of its own (3), because that is the usual reason.
+
+## slopgfx-008 — The card that shows tty1
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review.
+- **Problem:** slopgfx always drew on `/dev/fb0`. With two cards the numbers follow the order of the
+  drivers, so the desktop could appear on one screen while the console waited on the other.
+- **Choice:** ask the kernel which framebuffer shows console 1 (`FBIOGET_CON2FBMAP`) and take that one in all
+  commands. `--kms` takes the DRM card that sysfs lists for the same framebuffer. Without an answer
+  slopgfx takes the first framebuffer and says so.
+- **Alternatives:** an option for the card: a person at a wrong screen cannot be asked to know one. The same
+  picture on both: more work for each frame, and the screens may differ in size.
+- **Not tested by a suite here:** the host has no such device. It was tried by hand in QEMU
+  ([TESTING.md](TESTING.md)).
