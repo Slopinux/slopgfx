@@ -60,8 +60,18 @@ refused 1 "$desktop" slopgfx desktop
 refused 1 "$desktop" slopgfx desktop --kms terminal
 refused 1 "$desktop" slopgfx desktop --live terminal
 refused 1 "$desktop" slopgfx bench
-refused 1 "$desktop" slopgfx login
-refused 1 "no compatible keyboard found" slopgfx login
+# The password is checked by a program of another package, which this image does not have. An installed system has it
+# only in the profile.
+refused 1 "slopgfx: login failed: the program login-verify is missing" slopgfx login
+profile=/var/lib/spam/profiles/default/current/tree/bin
+mkdir -p "$profile"
+for path in "$profile/login-verify" /bin/login-verify; do
+    : >"$path"
+    chmod 755 "$path"
+    refused 1 "$desktop" slopgfx login
+    refused 1 "no compatible keyboard found" slopgfx login
+    rm "$path"
+done
 
 # slopui works only in a script that the desktop started.
 ln -s /bin/slopgfx slopui

@@ -112,7 +112,7 @@ static int hold_seconds(unsigned int seconds)
  */
 static int vt_acquire(int *fd)
 {
-    int tty = open("/dev/tty0", O_RDWR | O_CLOEXEC);
+    int tty = open("/dev/tty0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
 
     if (tty < 0)
         return -1;
@@ -130,7 +130,7 @@ static int vt_acquire(int *fd)
 static void vt_release(int fd)
 {
     if (fd >= 0) {
-        (void)ioctl_int(fd, KDSETMODE, KD_TEXT);
+        (void)text_mode(fd);
         (void)close(fd);
     }
 }
@@ -428,7 +428,7 @@ int main(int argc, char **argv)
         session.kms = argc == 3;
         return desktop_session(&session);
     }
-    if (!strcmp(argv[1], "login") && argc == 2 && !getuid() && !geteuid()) {
+    if (!strcmp(argv[1], "login") && argc == 2) {
         struct session session = {.login = 1, .apps = {app_find("terminal")}};
         return desktop_session(&session);
     }

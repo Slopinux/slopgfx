@@ -149,7 +149,7 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   Alice after clicking Apps during login; check the pointer and closed menu,
   `id -u` glyphs, `id`, supplementary groups and the login environment.
   The journal must have the reason for each refusal. With `login-verify`
-  missing, answering a forbidden ID or one byte too many, Alice's correct
+  missing there must be no prompt; when it answers a forbidden ID or one byte too many, Alice's correct
   password must end in "login failed" without a client; ending the session
   must end a hanging `login-verify`.
   Kill the supervisor last and verify both descendants exit without input.

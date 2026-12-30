@@ -1496,6 +1496,13 @@ static void test_terminal(void)
           term_key(105, 0, &b) == 3 && b == 0x445b1b &&
           term_key(1, 0, &b) == 1 && b == 27 && term_key(111, 0, &b) == 4 && b == 0x7e335b1b && !term_key(60,0,&b),
           "terminal keyboard maps Ctrl-C, Shift, Space, Left, Esc and Delete but not F2");
+    check(ends_desktop(60, 0) && ends_desktop(60, NUM_LOCK | CAPS_LOCK | LEFT_SHIFT) &&
+          ends_desktop(14, LEFT_CTRL | LEFT_ALT) && ends_desktop(14, RIGHT_CTRL | ALTGR | NUM_LOCK),
+          "F2 and Ctrl-Alt-Backspace end the desktop");
+    check(!ends_desktop(60, LEFT_CTRL | LEFT_ALT) && !ends_desktop(60, RIGHT_CTRL) &&
+          !ends_desktop(60, LEFT_ALT) && !ends_desktop(60, ALTGR) && !ends_desktop(59, 0) &&
+          !ends_desktop(14, 0) && !ends_desktop(14, LEFT_CTRL) && !ends_desktop(14, LEFT_ALT),
+          "Ctrl-Alt-F2 and a lone Backspace do not");
     check(term_key(45, ALTGR, &b) == 2 && b == 0xbac5 &&
           term_key(44, ALTGR, &b) == 2 && b == 0xbcc5 &&
           term_key(38, ALTGR | RIGHT_SHIFT, &b) == 2 && b == 0x81c5 &&
