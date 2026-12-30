@@ -675,3 +675,15 @@ can keep running as uid 65534 with the serial console open. Avoid background job
   not reach the console.
 - **Alternatives:** looking at `/dev/input` at intervals costs time while idle. A group that may read
   `/dev/input` would let every program of that user read all keys. `inotify` is not in `sloplibc`.
+
+## slopgfx-003 — Caps Lock and Num Lock are kept in the renderer, without the lights
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review.
+- **Problem:** the kernel's text console handles the locks and their lights, but it sees no key of
+  a grabbed keyboard.
+- **Choice:** one state for all keyboards, kept beside the devices. It starts as the lights are, so it is the
+  state of the text console. A key of the number pad becomes the main key with the same
+  meaning before any window, the menu, the viewer or the login sees it. The panel shows both locks.
+- **The lights do not follow.** To switch one, a program must write to the device, and whoever may
+  write can also send keys as if somebody typed them, later also to the root console. The
+  renderer does not get that right for a light.

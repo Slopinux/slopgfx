@@ -128,7 +128,14 @@ together, up to 16 in all, also those that are plugged in later. The desktop goe
 one is pulled out, and releases the keys that were held on it. A 17th device is not used,
 and the desktop says so on stderr. What is typed on it goes nowhere.
 A tablet, such as QEMU's `usb-tablet`, puts the pointer at its own place on the whole screen.
-Its pen pressure is not used. A touchpad works only if the kernel shows it as a mouse. Drag with the left
+Its pen pressure is not used. A touchpad works only if the kernel shows it as a mouse.
+
+Caps Lock, Num Lock and the number pad work in all programs and in the login. Without Num Lock
+the pad moves: Home, arrows, Page Up. The desktop starts with the locks as the text
+console has them. **CAPS** and **NUM** beside Apps show what is on. The lights on the keyboard do not
+follow until you are back in the console, because the desktop may only read the keyboard.
+
+Drag with the left
 button on the title bar to move. Drag the white lower-right corner to
 resize between 360×220 and the space available down and right. The old
 frame stays visible until the client redraws. Click the square beside X
@@ -180,7 +187,7 @@ separate PTYs. Use left Alt-Tab to switch between them.
   The terminal updates the PTY size, keeping the cursor line on shrink.
   Automatic wraps reflow across the screen and scrollback. Explicit newlines
   stay separate. Rows below the cursor can be lost when shrinking.
-- US keyboard, Shift, Ctrl, arrows, Home/End, Insert/Delete, Tab and
+- US keyboard with its number pad, Shift, Caps Lock, Ctrl, arrows, Home/End, Insert/Delete, Tab and
   Backspace. Shift-Page Up and Shift-Page Down browse up to 256 lines.
   Typing returns to live output. Desktop shortcuts remain reserved.
 - UTF-8 output with printable ASCII, Latin-1 Supplement (U+00A0–00FF),
@@ -276,7 +283,8 @@ at a console login before starting a graphical session.
 
 Enter moves from user to password, then submits. Tab switches fields
 and clears the password. Backspace removes one character. Use the US
-keyboard layout (printable ASCII, 27 username and 128 password bytes).
+keyboard layout (printable ASCII, 27 username and 128 password bytes). With Caps
+Lock the last line says so.
 The password is checked by [another program](#the-password-check); without a
 valid answer from it, login fails.
 An invalid login shows a generic error, delays and exits. Run the command

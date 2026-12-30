@@ -1,6 +1,25 @@
 /* Linux evdev codes, US layout with Polish AltGr letters. */
 #include "terminal.h"
 
+unsigned keypad_key(unsigned code, unsigned *mods)
+{
+    /* Codes 71 to 83: 7 8 9 - 4 5 6 + 1 2 3 0 . */
+    static const unsigned char typed[] = {8, 9, 10, 12, 5, 6, 7, 13, 2, 3, 4, 11, 52};
+    static const unsigned char moves[] = {102, 103, 104, 12, 105, 0, 106, 13, 107, 108, 109, 110, 111};
+    if (code == 96)
+        return 28;
+    if (code == 98)
+        code = 53;
+    else if (code < 71 || code > 83)
+        return code;
+    else
+        code = (*mods & NUM_LOCK ? typed : moves)[code-71];
+    /* The sign does not depend on Shift, except that + needs it on the main keys. */
+    if (code < 102)
+        *mods = (*mods & ~SHIFT_MASK) | (code == 13 ? LEFT_SHIFT : 0);
+    return code;
+}
+
 unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes)
 {
     static const char normal[] = "\0\0""1234567890-=\177\tqwertyuiop[]\r\0"
@@ -24,6 +43,8 @@ unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes)
     if (code >= sizeof normal-1 || !normal[code])
         return 0;
     unsigned c = (mods & SHIFT_MASK) ? upper[code] : normal[code];
+    if ((mods & CAPS_LOCK) && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+        c ^= 32;
     if (mods & CTRL_MASK) {
         if (c >= 'a' && c <= 'z')
             c -= 32;

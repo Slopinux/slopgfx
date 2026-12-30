@@ -1,6 +1,7 @@
 /* Server-owned panel. Menu pixels are composited last, never sent to a client. */
 #include "desktop.h"
 #include "font.h"
+#include "terminal.h"
 #include <string.h>
 
 enum { APPS = 120, MENU_W = 272, ROW = 40, HEADER = 36,
@@ -70,6 +71,10 @@ void panel_draw(struct desktop *d)
         gfx_fill_rect(&s, start+10, 11+6*i, 16, 2, 0x76ebce);
     text(&s, start+34, 11, "Apps", 2);
     text(&s, start+93, 15, "F1", 1);
+    if (d->locks & CAPS_LOCK)
+        text(&s, start+93, 4, "CAPS", 1);
+    if (d->locks & NUM_LOCK)
+        text(&s, start+93, 26, "NUM", 1);
     for (int i = 0; i < WINDOWS; i++) {
         if (!d->titles[i])
             continue;

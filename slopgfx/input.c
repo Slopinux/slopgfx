@@ -195,6 +195,11 @@ static int receive(struct input *in)
     } else if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_RIGHTS &&
                header->cmsg_len == CMSG_LEN(sizeof fd)) {
         memcpy(&fd, CMSG_DATA(header), sizeof fd);
+        /* Start with the locks of the text console, as the lights show them: EVIOCGLED. The
+         * lights stay so, because changing them needs the right to write to the device. */
+        unsigned char lights[8] = {0};
+        if (!in->scans && ioctl(fd, 0x80084519UL, lights) >= 0)
+            in->locks |= (lights[0] & 1 ? NUM_LOCK : 0) | (lights[0] & 2 ? CAPS_LOCK : 0);
         int range[2][3];
         unsigned kinds = device_kinds(fd, range);
         (void)input_add(in, fd, kinds, range);
@@ -296,8 +301,13 @@ static unsigned translate(struct input *in, struct input_device *d, struct event
     } else if (e.type == 1) {
         if (e.code >= 256 || (e.value != 1 && e.value != 2))
             return 0;
-        *out = (struct input_event){1, e.code, e.value, modifiers(in)};
-        return 1;
+        if (e.code == 58 || e.code == 69) {
+            in->locks ^= e.value != 1 ? 0 : e.code == 58 ? CAPS_LOCK : NUM_LOCK;
+            return 0;
+        }
+        unsigned mods = modifiers(in) | in->locks, code = keypad_key(e.code, &mods);
+        *out = (struct input_event){1, (unsigned short)code, e.value, mods & ~NUM_LOCK};
+        return code != 0;
     } else if (e.type == 3 && e.code < 2 && d->span[e.code] > 0) {
         /* The kernel sends only the axis that has changed. The pointer goes to both. */
         d->at[e.code] = e.value;

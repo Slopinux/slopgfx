@@ -198,6 +198,10 @@ static int interact(struct desktop *d, int parent, struct input *in,
                 disconnect(d, peers, i+1);
         }
         unsigned count = input_read(in, fds+DEVICES, events);
+        if (d->locks != in->locks) {
+            d->locks = in->locks;
+            panel_draw(d);
+        }
         for (unsigned j = 0; j < count; j++) {
             struct input_event e = events[j];
             unsigned mods = e.mods & ~LEFT_ALT, alt = e.mods & LEFT_ALT;
@@ -363,6 +367,8 @@ static int renderer(int parent, int lifetime, int devices, const struct session 
     if (desktop_init(&d, p, session) < 0)
         return 1;
     d.kms = kms.fd >= 0 ? &kms : NULL;
+    d.locks = in.locks;
+    panel_draw(&d);
     struct peer peers[WINDOWS] = {0};
     for (unsigned i = 0; i < WINDOWS; i++)
         peers[i].fd = -1;

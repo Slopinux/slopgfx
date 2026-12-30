@@ -30,7 +30,7 @@ struct desktop {
     struct region restore[WINDOWS];
     const char *titles[WINDOWS];
     struct window hidden[WINDOWS];
-    unsigned grant, menu, action;
+    unsigned grant, menu, action, locks;
     int invoke, launch_failed;
     uint32_t *storage;
 };

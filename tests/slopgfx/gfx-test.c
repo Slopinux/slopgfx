@@ -2263,6 +2263,29 @@ static void test_input(void)
     check(take(&in) == 2 && is(0, 0, 3, 0, 0) && is(1, 0, 0, 0, 0),
           "a dropped mouse report cancels a drag and nothing else");
 
+    feed(pair[B][1], 1, 58, 1);
+    feed(pair[B][1], 1, 58, 0);
+    feed(pair[B][1], 1, 30, 1);
+    check(take(&in) == 1 && is(0, 1, 30, 1, CAPS_LOCK) && in.locks == CAPS_LOCK,
+          "Caps Lock stays on after its key is released");
+    feed(pair[B][1], 1, 58, 1);
+    feed(pair[B][1], 1, 58, 2);
+    feed(pair[B][1], 1, 42, 1);
+    feed(pair[B][1], 1, 71, 1);
+    feed(pair[B][1], 1, 76, 1);
+    feed(pair[B][1], 1, 69, 1);
+    feed(pair[B][1], 1, 71, 1);
+    feed(pair[B][1], 1, 76, 2);
+    feed(pair[B][1], 1, 42, 0);
+    feed(pair[B][1], 1, 78, 1);
+    feed(pair[B][1], 1, 74, 1);
+    feed(pair[B][1], 1, 98, 1);
+    feed(pair[B][1], 1, 96, 1);
+    check(take(&in) == 7 && in.locks == NUM_LOCK && is(0, 1, 102, 1, LEFT_SHIFT) &&
+          is(1, 1, 8, 1, 0) && is(2, 1, 6, 2, 0) && is(3, 1, 13, 1, LEFT_SHIFT) &&
+          is(4, 1, 12, 1, 0) && is(5, 1, 53, 1, 0) && is(6, 1, 28, 1, 0),
+          "the number pad moves without Num Lock and types with it, also with Shift");
+
     int tablet[2];
     int range[2][3] = {{0, 32767, 16384}, {-100, 100, 0}};
     in.size[0] = 1280;
@@ -2303,6 +2326,29 @@ static void test_input(void)
             ok &= !close(in.devices[i].fd);
     check(ok && !close(pair[B][1]) && !close(pair[OTHER][1]) && !close(again[1]) &&
           !close(channel[0]) && !close(channel[1]), "close input fixtures");
+}
+
+static void test_keys(void)
+{
+    static const char pad[] = "789-456+1230.";
+    uint32_t c;
+    int ok = 1;
+    for (unsigned i = 0; pad[i]; i++) {
+        unsigned mods = NUM_LOCK | RIGHT_SHIFT, code = keypad_key(71+i, &mods);
+        ok &= term_key(code, mods, &c) == 1 && c == (unsigned char)pad[i];
+    }
+    check(ok, "each key of the number pad types its sign");
+    check(term_key(30, CAPS_LOCK, &c) == 1 && c == 'A' &&
+          term_key(30, CAPS_LOCK|LEFT_SHIFT, &c) == 1 && c == 'a' &&
+          term_key(2, CAPS_LOCK, &c) == 1 && c == '1' &&
+          term_key(46, CAPS_LOCK|LEFT_CTRL, &c) == 1 && c == 3 &&
+          term_key(38, CAPS_LOCK|ALTGR, &c) == 2 && c == 0x81c5,
+          "Caps Lock changes letters, also Polish ones, and nothing else");
+    struct fields f = {0};
+    edit(&f, 30, CAPS_LOCK);
+    edit(&f, 105, CAPS_LOCK);
+    check(f.text.line[0][0] == 'A' && !f.cursor[0] && !f.anchor[0],
+          "Caps Lock types a capital in a field and does not select");
 }
 
 static void test_desktop(void)
@@ -2545,6 +2591,7 @@ int main(int argc, char **argv)
     check(lifecycle_fuzz(), "128 display lifetimes: resize, focus, invalid commits and exit");
     test_desktop();
     test_input();
+    test_keys();
     test_manager();
     test_scene();
     test_colors_and_fill();

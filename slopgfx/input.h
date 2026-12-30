@@ -25,9 +25,11 @@ struct input_device {
 struct input {
     int channel;
     unsigned scans, refused, size[2]; /* of the screen */
+    unsigned locks; /* CAPS_LOCK and NUM_LOCK */
     struct input_device devices[INPUTS];
 };
-/* A key press or repeat (type 1, code below 256) with the modifiers of all keyboards, or
+/* A key press or repeat (type 1, code below 256) with the modifiers of all keyboards and
+ * Caps Lock, the number pad already as main keys; or
  * an event for desktop_mouse, where a position (type 3) is in pixels. */
 struct input_event {
     unsigned short type, code;

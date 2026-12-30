@@ -21,7 +21,7 @@
 #define LOGIN_CHECK_MS 120000
 
 static void draw(struct gfx_surface *s, const char *name, unsigned active,
-                 unsigned length, int denied)
+                 unsigned length, int denied, unsigned locks)
 {
     unsigned x = s->width/2-200, y = s->height/2-130;
     gfx_fill_rect(s, x, y, 400, 260, 0x192640);
@@ -38,9 +38,16 @@ static void draw(struct gfx_surface *s, const char *name, unsigned active,
             for (unsigned i = 0; i < length && i < 27; i++)
                 gfx_fill_rect(s, x+36+i*12, top+15, 6, 6, 0xffffff);
     }
-    gfx_draw_text(s, &gfx_font_5x7, denied ? "Login incorrect" : "Enter: sign in   Esc: exit",
+    gfx_draw_text(s, &gfx_font_5x7, denied ? "Login incorrect" :
+                  locks & CAPS_LOCK ? "Caps Lock is on" : "Enter: sign in   Esc: exit",
                   x+24, y+216, denied ? 0xfda4af : 0xffffff, 2);
 }
+
+/* What the prompt tells the renderer: who, and the locks that were set meanwhile. */
+struct answer {
+    struct identity id;
+    unsigned locks;
+};
 
 struct entry {
     char name[28], password[PASSWORD_MAX+1];
@@ -48,7 +55,8 @@ struct entry {
 };
 
 /* Take one key. Returns -1 to go on, or how the prompt ends. */
-static int typed(struct gfx_surface *s, struct entry *p, struct input_event e, int channel, int parent)
+static int typed(struct gfx_surface *s, struct entry *p, struct input_event e,
+                 unsigned locks, int channel, int parent)
 {
     char *line = p->active ? p->password : p->name;
     size_t n = strlen(line);
@@ -66,13 +74,14 @@ static int typed(struct gfx_surface *s, struct entry *p, struct input_event e, i
                 return LOGIN_FAILED;
             int denied = !id.uid && !id.gid;
             if (denied)
-                draw(s, p->name, p->active, 0, 1);
+                draw(s, p->name, p->active, 0, 1, locks);
             /* The program ends a refusal with the two-second delay. */
             if (login_check_end(&c, denied))
                 return LOGIN_FAILED;
             if (denied)
                 return LOGIN_DENIED;
-            return write(channel, &id, sizeof id) == sizeof id ? 0 : 1;
+            struct answer answer = {id, locks};
+            return write(channel, &answer, sizeof answer) == sizeof answer ? 0 : 1;
         }
         p->active = !!p->name[0];
     } else if (e.code == 14) {
@@ -80,13 +89,13 @@ static int typed(struct gfx_surface *s, struct entry *p, struct input_event e, i
             line[n-1] = 0;
     } else {
         uint32_t c;
-        if (term_key(e.code, e.mods & SHIFT_MASK, &c) != 1 || c < 32 || c > 126)
+        if (term_key(e.code, e.mods & (SHIFT_MASK|CAPS_LOCK), &c) != 1 || c < 32 || c > 126)
             return -1;
         if (n+1 >= (p->active ? sizeof p->password : sizeof p->name))
             return LOGIN_DENIED;
         line[n] = (char)c;
     }
-    draw(s, p->name, p->active, strlen(p->password), 0);
+    draw(s, p->name, p->active, strlen(p->password), 0, locks);
     return -1;
 }
 
@@ -95,8 +104,9 @@ static int prompt(struct gfx_surface *s, struct input *in, int channel, int pare
     struct entry p = {0};
     static struct input_event events[INPUT_EVENTS];
     int result = -1;
+    unsigned shown = in->locks;
     gfx_fill(s, 0x0b162b);
-    draw(s, p.name, 0, 0, 0);
+    draw(s, p.name, 0, 0, 0, shown);
     while (result < 0) {
         struct pollfd fds[2+INPUT_FDS] = {{channel, 0, 0}, {parent, POLLIN, 0}};
         input_fds(in, fds+2);
@@ -107,7 +117,11 @@ static int prompt(struct gfx_surface *s, struct input *in, int channel, int pare
         unsigned count = input_read(in, fds+2, events);
         for (unsigned i = 0; i < count && result < 0; i++)
             if (events[i].type == 1 && events[i].code != 272 && events[i].value == 1)
-                result = typed(s, &p, events[i], channel, parent);
+                result = typed(s, &p, events[i], in->locks, channel, parent);
+        if (result < 0 && shown != in->locks) {
+            shown = in->locks;
+            draw(s, p.name, p.active, strlen(p.password), 0, shown);
+        }
     }
     gfx_wipe(&p, sizeof p);
     gfx_wipe(events, sizeof events);
@@ -147,15 +161,17 @@ int greeter_login(struct gfx_surface *s, struct input *in, int parent)
             return LOGIN_FAILED;
         }
     gfx_fill(s, 0x0b162b);
-    struct identity id;
-    ssize_t got = read(fd[0], &id, sizeof id);
+    struct answer answer = {0};
+    ssize_t got = read(fd[0], &answer, sizeof answer);
+    struct identity id = answer.id;
     if (close(fd[0]) || !WIFEXITED(status))
         return LOGIN_FAILED;
     int result = WEXITSTATUS(status);
     if (!got && (result == LOGIN_DENIED || result == LOGIN_CANCELLED))
         return result;
-    if (result || got != sizeof id || !id.uid || !id.gid || id.uid == 65534 ||
+    if (result || got != sizeof answer || !id.uid || !id.gid || id.uid == 65534 ||
         become(id) || chdir("/"))
         return LOGIN_FAILED;
+    in->locks = answer.locks;
     return 0;
 }

@@ -83,7 +83,7 @@ static int client_loop(const struct application *app)
         } else if (m.op == CLOSE && !m.x && !m.y) {
             return 0;
         } else if (!((editor || files) && m.op == FIELD_KEY &&
-                     m.x <= 111 && !(m.y & ~(SHIFT_MASK|CTRL_MASK|ALTGR))) &&
+                     m.x <= 111 && !(m.y & ~(SHIFT_MASK|CTRL_MASK|ALTGR|CAPS_LOCK))) &&
                    !(app->frame == terminal_frame &&
                      (m.op == TERM_KEY || m.op == TERM_READ || m.op == TERM_SCROLL)) &&
                    !(m.op == ACTIVATE && !m.x && !m.y) &&
