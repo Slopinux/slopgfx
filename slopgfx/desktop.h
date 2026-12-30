@@ -4,6 +4,7 @@
 #include "scene.h"
 #include "app.h"
 #include "kms.h"
+#include "input.h"
 
 struct history {
     struct region dirty[16];
@@ -55,9 +56,9 @@ void desktop_mouse(struct desktop *d, unsigned type, unsigned code, int value);
 void desktop_present(struct desktop *d);
 size_t desktop_copy(struct desktop *d, unsigned regions);
 size_t desktop_scanout(struct desktop *d, unsigned regions, int index, struct plane dst);
-int bench_cancelled(int parent, int keyboard, int ms);
+int bench_cancelled(int parent, struct input *in, int ms);
 void *desktop_bench_layers(struct desktop *d);
-int desktop_bench(struct desktop *d, struct peer peers[2], int parent, int keyboard);
+int desktop_bench(struct desktop *d, struct peer peers[2], int parent, struct input *in);
 void desktop_grant(struct desktop *d, unsigned target, int invoke);
 int desktop_session(const struct session *session);
 

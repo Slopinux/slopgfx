@@ -12,7 +12,7 @@ SLOPGFX_OBJS := $(OBJ)/slopgfx/main.o $(OBJ)/slopgfx/draw.o $(OBJ)/slopgfx/fb.o 
                 $(OBJ)/slopgfx/bench.o $(OBJ)/slopgfx/kms.o \
                 $(OBJ)/slopgfx/automation.o $(OBJ)/slopgfx/slopui.o \
                 $(OBJ)/slopgfx/channel.o $(OBJ)/slopgfx/peer.o $(OBJ)/slopgfx/client.o $(SLOPGFX_APPS) \
-                $(OBJ)/slopgfx/scene.o $(OBJ)/slopgfx/desktop.o $(OBJ)/slopgfx/seat.o \
+                $(OBJ)/slopgfx/scene.o $(OBJ)/slopgfx/desktop.o $(OBJ)/slopgfx/seat.o $(OBJ)/slopgfx/input.o \
                 $(OBJ)/slopgfx/font.o $(OBJ)/slopgfx/hold.o $(OBJ)/slopgfx/image.o \
                 $(OBJ)/slopgfx/bmp.o
 SLOPGFX       := $(BIN)/slopgfx
@@ -22,7 +22,7 @@ SLOPGFX_TEST_APPS := $(filter-out $(OBJ)/slopgfx/files.o,$(SLOPGFX_APPS)) $(OBJ)
 SLOPGFX_TEST_OBJ := $(OBJ)/tests/slopgfx/gfx-test.o $(OBJ)/tests/slopgfx/lifecycle.o \
                     $(OBJ)/slopgfx/automation.o $(OBJ)/slopgfx/slopui.o $(OBJ)/slopgfx/kms.o \
                     $(OBJ)/slopgfx/scene.o $(OBJ)/slopgfx/desktop.o \
-                     $(OBJ)/slopgfx/channel.o $(OBJ)/slopgfx/peer.o $(OBJ)/slopgfx/bmp.o \
+                     $(OBJ)/slopgfx/channel.o $(OBJ)/slopgfx/peer.o $(OBJ)/slopgfx/bmp.o $(OBJ)/slopgfx/input.o \
                     $(OBJ)/slopgfx/login.o $(OBJ)/slopgfx/wipe.o $(SLOPGFX_TEST_APPS)
 SLOPGFX_TEST_AUDIT := $(BUILD)/.audit-slopgfx-test
 SLOPGFX_TEST_UBSAN_OBJS := $(OBJ)/ubsan/tests/slopgfx/gfx-test.o \
@@ -31,7 +31,7 @@ SLOPGFX_TEST_UBSAN_OBJS := $(OBJ)/ubsan/tests/slopgfx/gfx-test.o \
                            $(OBJ)/ubsan/tests/slopgfx/lifecycle.o \
                            $(OBJ)/ubsan/slopgfx/scene.o \
                            $(OBJ)/ubsan/slopgfx/desktop.o \
-                           $(OBJ)/ubsan/slopgfx/channel.o $(OBJ)/ubsan/slopgfx/peer.o \
+                           $(OBJ)/ubsan/slopgfx/channel.o $(OBJ)/ubsan/slopgfx/peer.o $(OBJ)/ubsan/slopgfx/input.o \
                            $(OBJ)/ubsan/slopgfx/draw.o \
                            $(OBJ)/ubsan/slopgfx/font.o \
                            $(OBJ)/ubsan/slopgfx/hold.o \

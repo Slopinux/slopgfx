@@ -649,3 +649,26 @@ can keep running as uid 65534 with the serial console open. Avoid background job
   check positions and colours. SlopFiles shows the host's `/` and the terminal needs
   `/bin/slopsh`, so neither is in this test. Errors with real devices are found only by
   `run-test-gfx`, after a release or with a package made for the test.
+
+## slopgfx-002 — The supervisor opens the input devices, the renderer keeps them
+
+- **Date:** 2026-12-30 · **Status:** implemented, proposed for review. Replaces how D-174 finds
+  its keyboard and mouse.
+- **Problem:** the renderer took the first keyboard and the first mouse and ended when one of them
+  was pulled out. It drops root before it handles events, so it cannot open a device that is
+  plugged in later. It must not get that right.
+- **Choice:** the supervisor, which is root and stays so, opens every device that types or points,
+  grabs it and passes the open descriptor to the renderer over a private socket pair. It then closes its
+  own copy. So the renderer gets the same as before, a grabbed keyboard or mouse opened for
+  reading, and no path or right to open another file. The grab belongs to the descriptor: it
+  ends with the renderer, also after a crash. The supervisor takes nothing from the renderer
+  but one byte that means "look again", which is needed at the start and after a login.
+- **New devices:** the kernel announces them on a netlink socket (`KOBJECT_UEVENT`), after it has
+  made the file in `/dev/input`. Nothing runs while nothing is plugged in. A device that is already grabbed is
+  skipped, because the kernel refuses a second grab, so no list of names is needed.
+- **State:** each device has its own held modifiers, mouse button and dropped-report flag. Shift on
+  one keyboard counts for all. When a device goes, what was held on it is released.
+- **Limit:** 16 devices. Another one stays open and grabbed but unused, so what is typed on it does
+  not reach the console.
+- **Alternatives:** looking at `/dev/input` at intervals costs time while idle. A group that may read
+  `/dev/input` would let every program of that user read all keys. `inotify` is not in `sloplibc`.

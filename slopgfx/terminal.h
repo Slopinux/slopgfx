@@ -24,6 +24,7 @@ void term_draw(const struct terminal *t, struct gfx_surface *s);
 void term_glyph(struct gfx_surface *s, uint16_t ch, unsigned x, unsigned y, uint32_t color);
 void term_scroll(struct terminal *t, int up);
 enum { LEFT_SHIFT = 1, RIGHT_SHIFT = 2, LEFT_CTRL = 4, RIGHT_CTRL = 8, ALTGR = 16,
+       LEFT_ALT = 32,
        SHIFT_MASK = LEFT_SHIFT | RIGHT_SHIFT, CTRL_MASK = LEFT_CTRL | RIGHT_CTRL };
 unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes);
 int terminal_frame(struct gfx_surface *s, struct message m, unsigned *state);

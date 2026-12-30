@@ -34,6 +34,10 @@ STATUS.md for a result from before 2026-12-22 mean [STATUS-ARCHIVE.md](https://g
   from a display that the host has. The recipe's program, built by `slopcc`, runs the same
   suite in `make split-test-slopgfx`.
 - `make slopgfx-test-quick` — `slopgfx-test-run` without `login.py`, which takes 20 s.
+- `test_input` in the same suite plays the kernel's side of several keyboards and mice over socket
+  pairs: modifiers across keyboards, a device that is pulled out with a key or button held, dropped
+  reports, a device that comes back, and the limit. It does not open or grab a real device: that is
+  tested by hand with QEMU's `device_add` and `device_del` (slopgfx-002).
 - `tests/slopgfx/lifecycle.c` runs 128 deterministic display sessions over
   socket pairs in both host builds. Each seed varies focus, resizes and input,
   ending with close, EOF, a stale serial or invalid commit arguments. It checks

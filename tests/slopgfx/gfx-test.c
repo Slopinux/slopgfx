@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -31,6 +32,7 @@
 #include "fields.h"
 #include "pad.h"
 #include "greeter.h"
+#include "input.h"
 
 static int failures;
 static int checks;
@@ -2186,6 +2188,104 @@ static void test_manager(void)
     desktop_destroy(&d);
 }
 
+/* Devices are socket pairs here: the test writes what the kernel would send. */
+static void feed(int fd, unsigned type, unsigned code, int value)
+{
+    struct event e = {0, 0, (unsigned short)type, (unsigned short)code, value};
+    if (write(fd, &e, sizeof e) != sizeof e)
+        check(0, "write an input event");
+}
+
+static struct input_event events[INPUT_EVENTS];
+
+static unsigned take(struct input *in)
+{
+    struct pollfd fds[INPUT_FDS];
+    input_fds(in, fds);
+    return poll(fds, INPUT_FDS, 0) < 0 ? 0 : input_read(in, fds, events);
+}
+
+static int is(unsigned i, unsigned type, unsigned code, int value, unsigned mods)
+{
+    return events[i].type == type && events[i].code == code && events[i].value == value &&
+           events[i].mods == mods;
+}
+
+static void test_input(void)
+{
+    enum { A, B, MOUSE, OTHER, DEVICES };
+    int pair[DEVICES][2], channel[2];
+    static struct input in;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, channel)) {
+        check(0, "input channel");
+        return;
+    }
+    input_init(&in, channel[0]);
+    int ok = 1;
+    for (unsigned i = 0; i < DEVICES; i++)
+        ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
+              !input_add(&in, pair[i][0], i < MOUSE ? INPUT_KEYS : INPUT_POINTER);
+    check(ok && input_kinds(&in) == (INPUT_KEYS | INPUT_POINTER) && !take(&in),
+          "two keyboards and two mice, all quiet");
+    feed(pair[A][1], 1, 42, 1);
+    feed(pair[A][1], 0, 0, 0);
+    feed(pair[B][1], 1, 30, 1);
+    feed(pair[B][1], 1, 30, 2);
+    feed(pair[B][1], 1, 30, 0);
+    check(take(&in) == 2 && is(0, 1, 30, 1, LEFT_SHIFT) && is(1, 1, 30, 2, LEFT_SHIFT),
+          "Shift on one keyboard holds for a key of the other");
+    feed(pair[A][1], 1, 56, 1);
+    check(!take(&in) && !close(pair[A][1]) && !take(&in) && in.devices[A].fd < 0,
+          "a keyboard that is pulled out is dropped, not the session");
+    feed(pair[B][1], 1, 30, 1);
+    check(take(&in) == 1 && is(0, 1, 30, 1, 0), "its held modifiers are released");
+    feed(pair[B][1], 1, 29, 1);
+    feed(pair[B][1], 0, 3, 0);
+    feed(pair[B][1], 1, 30, 1);
+    feed(pair[B][1], 0, 0, 0);
+    feed(pair[B][1], 1, 48, 1);
+    check(take(&in) == 1 && is(0, 1, 48, 1, 0),
+          "after a dropped report the keyboard starts again without modifiers");
+    feed(pair[MOUSE][1], 2, 0, 5);
+    feed(pair[MOUSE][1], 1, 272, 1);
+    feed(pair[MOUSE][1], 0, 0, 0);
+    check(take(&in) == 3 && is(0, 2, 0, 5, 0) && is(1, 1, 272, 1, 0) && is(2, 0, 0, 0, 0),
+          "a mouse passes its movement and button");
+    feed(pair[OTHER][1], 1, 272, 1);
+    feed(pair[OTHER][1], 1, 272, 0);
+    check(!take(&in), "the other mouse does not release a held button");
+    check(!close(pair[MOUSE][1]) && take(&in) == 2 && is(0, 1, 272, 0, 0) && is(1, 0, 0, 0, 0) &&
+          input_kinds(&in) == (INPUT_KEYS | INPUT_POINTER),
+          "a mouse that is pulled out releases its button");
+    feed(pair[OTHER][1], 0, 3, 0);
+    feed(pair[OTHER][1], 2, 0, 9);
+    feed(pair[OTHER][1], 0, 0, 0);
+    check(take(&in) == 2 && is(0, 0, 3, 0, 0) && is(1, 0, 0, 0, 0),
+          "a dropped mouse report cancels a drag and nothing else");
+
+    int again[2];
+    check(!socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, again) &&
+          !input_add(&in, again[0], INPUT_POINTER), "a mouse can come back");
+    feed(again[1], 2, 1, -3);
+    check(take(&in) == 1 && is(0, 2, 1, -3, 0), "and is used again");
+    for (unsigned i = 0; i < 40; i++)
+        feed(again[1], 2, 0, 1);
+    check(!input_drain(&in) && !take(&in), "drain leaves nothing from before the login");
+    unsigned free_slots = 0;
+    for (unsigned i = 0; i < INPUTS; i++)
+        free_slots += in.devices[i].fd < 0;
+    for (unsigned i = 0; i < free_slots; i++)
+        ok &= !input_add(&in, fcntl(again[0], F_DUPFD_CLOEXEC, 0), INPUT_POINTER);
+    int extra = fcntl(again[0], F_DUPFD_CLOEXEC, 0);
+    check(ok && input_add(&in, extra, INPUT_KEYS) < 0 && in.refused == 1 && !close(extra),
+          "a device above the limit is refused but stays open, so it stays grabbed");
+    for (unsigned i = 0; i < INPUTS; i++)
+        if (in.devices[i].fd >= 0)
+            ok &= !close(in.devices[i].fd);
+    check(ok && !close(pair[B][1]) && !close(pair[OTHER][1]) && !close(again[1]) &&
+          !close(channel[0]) && !close(channel[1]), "close input fixtures");
+}
+
 static void test_desktop(void)
 {
     static uint32_t pixels[641*480];
@@ -2417,6 +2517,7 @@ int main(int argc, char **argv)
     test_resize();
     check(lifecycle_fuzz(), "128 display lifetimes: resize, focus, invalid commits and exit");
     test_desktop();
+    test_input();
     test_manager();
     test_scene();
     test_colors_and_fill();
