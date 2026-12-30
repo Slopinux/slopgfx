@@ -225,11 +225,10 @@ static int interact(struct desktop *d, int parent, struct input *in,
                 disconnect(d, peers, i+1);
         }
         unsigned count = input_read(in, fds+DEVICES, events);
-        if (refused != in->refused) {
-            refused = in->refused;
+        if (in->refused > refused)
             panel_tell(d, "Too many keyboards and mice",
                        "The new one is not used. Pull out another one and plug it in again.");
-        }
+        refused = in->refused;
         if (d->locks != in->locks) {
             d->locks = in->locks;
             panel_draw(d);

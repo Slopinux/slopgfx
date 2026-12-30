@@ -2372,11 +2372,16 @@ static void test_manager(void)
 }
 
 /* Devices are socket pairs here: the test writes what the kernel would send. */
-static void feed(int fd, unsigned type, unsigned code, int value)
+static void feed_at(int fd, long sec, long usec, unsigned type, unsigned code, int value)
 {
-    struct event e = {0, 0, (unsigned short)type, (unsigned short)code, value};
+    struct event e = {sec, usec, (unsigned short)type, (unsigned short)code, value};
     if (write(fd, &e, sizeof e) != sizeof e)
         check(0, "write an input event");
+}
+
+static void feed(int fd, unsigned type, unsigned code, int value)
+{
+    feed_at(fd, 0, 0, type, code, value);
 }
 
 static struct input_event events[INPUT_EVENTS];
@@ -2501,14 +2506,70 @@ static void test_input(void)
         free_slots += in.devices[i].fd < 0;
     for (unsigned i = 0; i < free_slots; i++)
         ok &= !input_add(&in, fcntl(again[0], F_DUPFD_CLOEXEC, 0), INPUT_POINTER, NULL);
-    int extra = fcntl(again[0], F_DUPFD_CLOEXEC, 0);
-    check(ok && input_add(&in, extra, INPUT_KEYS, NULL) < 0 && in.refused == 1 && !close(extra),
-          "a device above the limit is refused but stays open, so it stays grabbed");
+    int extra[3][2], first = -1;
+    for (unsigned round = 0; round < 40; round++) {
+        for (unsigned i = 0; i < 3; i++)
+            ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, extra[i]) &&
+                  input_add(&in, extra[i][0], INPUT_KEYS, NULL) < 0;
+        first = first < 0 ? extra[0][0] : first;
+        feed(extra[1][1], 1, 30, 1);
+        ok &= in.refused == 3 && extra[0][0] == first && !take(&in) && in.refused == 3 &&
+              !close(extra[0][1]) && !take(&in) && in.refused == 2 &&
+              fcntl(extra[0][0], F_GETFD) < 0 && fcntl(extra[1][0], F_GETFD) >= 0 &&
+              !close(extra[2][1]) && !close(extra[1][1]) && !take(&in) && !in.refused &&
+              fcntl(extra[1][0], F_GETFD) < 0 && fcntl(extra[2][0], F_GETFD) < 0;
+    }
+    check(ok, "devices above the limit stay open, so they stay grabbed, and are closed when they go");
     for (unsigned i = 0; i < INPUTS; i++)
         if (in.devices[i].fd >= 0)
             ok &= !close(in.devices[i].fd);
     check(ok && !close(pair[B][1]) && !close(pair[OTHER][1]) && !close(again[1]) &&
           !close(channel[0]) && !close(channel[1]), "close input fixtures");
+}
+
+/* A key that was pressed while Shift was down on the other keyboard, all read at once. */
+static void test_input_order(void)
+{
+    for (unsigned shift = 0; shift < 2; shift++) {
+        static struct input in;
+        int pair[2][2], ok = 1;
+        input_init(&in, -1);
+        for (unsigned i = 0; i < 2; i++)
+            ok &= !socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair[i]) &&
+                  !input_add(&in, pair[i][0], INPUT_KEYS, NULL);
+        int down = pair[shift][1], keys = pair[!shift][1];
+        feed_at(down, 1, 999999, 1, 42, 1);
+        feed_at(down, 1, 999999, 0, 0, 0);
+        feed_at(keys, 2, 200, 1, 30, 1);
+        feed_at(keys, 2, 200, 0, 0, 0);
+        ok &= take(&in) == 1 && is(0, 1, 30, 1, LEFT_SHIFT);
+        feed_at(down, 2, 300, 1, 42, 0);
+        ok &= !take(&in);
+        feed_at(keys, 2, 500, 1, 30, 1);
+        feed_at(keys, 2, 700, 1, 48, 1);
+        feed_at(down, 2, 400, 1, 42, 1);
+        feed_at(down, 2, 600, 1, 42, 0);
+        ok &= take(&in) == 2 && is(0, 1, 30, 1, LEFT_SHIFT) && is(1, 1, 48, 1, 0);
+        check(ok, shift ? "Shift on the second keyboard holds for the keys of the first at that time"
+                        : "Shift on the first keyboard holds for the keys of the second at that time");
+        /* More than one batch: the release comes after all of the keys, although it is read first. */
+        feed_at(down, 3, 0, 1, 42, 1);
+        for (unsigned i = 0; i < 3*INPUT_BATCH; i++)
+            feed_at(keys, 3, 1+i, 1, 30, 2);
+        feed_at(down, 3, 999, 1, 42, 0);
+        ok = take(&in) == 3*INPUT_BATCH;
+        for (unsigned i = 0; i < 3*INPUT_BATCH; i++)
+            ok &= is(i, 1, 30, 2, LEFT_SHIFT);
+        /* A keyboard that goes: what was typed before counts. */
+        feed_at(down, 4, 0, 1, 42, 1);
+        feed_at(keys, 4, 1, 1, 30, 1);
+        ok &= !close(down) && take(&in) == 1 && is(0, 1, 30, 1, LEFT_SHIFT) && !take(&in);
+        feed_at(keys, 4, 2, 1, 30, 1);
+        ok &= take(&in) == 1 && is(0, 1, 30, 1, 0);
+        check(ok, "the order also holds over many events, and until a keyboard is pulled out");
+        ok = !close(keys) && !take(&in) && !input_kinds(&in);
+        check(ok, "both keyboards are gone");
+    }
 }
 
 static void test_keys(void)
@@ -2783,6 +2844,7 @@ int main(int argc, char **argv)
     check(lifecycle_fuzz(), "128 display lifetimes: resize, focus, invalid commits and exit");
     test_desktop();
     test_input();
+    test_input_order();
     test_keys();
     test_manager();
     test_scene();

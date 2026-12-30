@@ -7,7 +7,11 @@
 
 /* All keyboards, mice and tablets of the session. The supervisor, which is root, opens and grabs
  * them and passes each one to the renderer, which has no right to open a device. */
-enum { INPUTS = 16, INPUT_FDS = INPUTS+1, INPUT_BATCH = 32, INPUT_EVENTS = 2*INPUTS*INPUT_BATCH };
+enum {
+    INPUTS = 16, REFUSED = 16, INPUT_FDS = 1+INPUTS+REFUSED, INPUT_BATCH = 32,
+    INPUT_READS = INPUTS*INPUT_BATCH, /* the most events that one input_read takes from the kernel */
+    INPUT_EVENTS = 2*(INPUT_READS+INPUTS)
+};
 enum { INPUT_KEYS = 1, INPUT_POINTER = 2 };
 
 /* Supervisor. A socket on which the kernel says that a device appeared, or -1. */
@@ -24,7 +28,9 @@ struct input_device {
 };
 struct input {
     int channel;
-    unsigned scans, refused, size[2]; /* of the screen */
+    unsigned scans, size[2]; /* of the screen */
+    unsigned refused; /* devices above INPUTS: open and so grabbed, but unused */
+    int refused_fds[REFUSED];
     unsigned locks; /* CAPS_LOCK and NUM_LOCK */
     struct input_device devices[INPUTS];
 };
@@ -46,7 +52,8 @@ int input_rescan(struct input *in);
 int input_add(struct input *in, int fd, unsigned kinds, int range[2][3]);
 unsigned input_kinds(const struct input *in);
 void input_fds(const struct input *in, struct pollfd fds[INPUT_FDS]);
-/* After poll: new devices, lost devices and events. Returns the number of events. */
+/* After poll: new devices, lost devices and events, in the order in which they happened on all
+ * devices. Returns the number of events. */
 unsigned input_read(struct input *in, const struct pollfd fds[INPUT_FDS],
                     struct input_event out[INPUT_EVENTS]);
 /* Forget what was typed until now. -1 if a device does not stop sending. */

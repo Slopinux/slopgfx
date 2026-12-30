@@ -671,8 +671,10 @@ can keep running as uid 65534 with the serial console open. Avoid background job
   that reports a finger (`BTN_TOOL_FINGER`) is not taken as a tablet.
 - **State:** each device has its own held modifiers, mouse button and dropped-report flag. Shift on
   one keyboard counts for all. When a device goes, what was held on it is released.
-- **Limit:** 16 devices. Another one stays open and grabbed but unused, so what is typed on it does
-  not reach the console.
+- **Order:** what is waiting on all devices is handled by the time that the kernel gave to each event, so a key means
+  what Shift was at that moment, whichever keyboard has it. One look takes at most 512 events.
+- **Limit:** 16 devices. Up to 16 more stay open and grabbed but unused until they are pulled out, so what is typed
+  on them does not reach the console. With even more the desktop ends, and the grabs with it.
 - **Alternatives:** looking at `/dev/input` at intervals costs time while idle. A group that may read
   `/dev/input` would let every program of that user read all keys. `inotify` is not in `sloplibc`.
 

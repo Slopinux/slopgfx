@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -165,9 +166,14 @@ int input_add(struct input *in, int fd, unsigned kinds, int range[2][3])
             }
             return 0;
         }
-    /* It stays open, so it stays grabbed: nothing typed on it reaches the console. */
-    in->refused++;
+    /* It stays open until it is pulled out, so it stays grabbed: nothing typed on it reaches the
+     * console. If there is no room even for that, the session ends, and with it all grabs. */
     (void)fprintf(stderr, "slopgfx: only %d input devices can be used\n", INPUTS);
+    if (in->refused == REFUSED) {
+        (void)fputs("slopgfx: too many input devices; the desktop ends\n", stderr);
+        exit(1);
+    }
+    in->refused_fds[in->refused++] = fd;
     return -1;
 }
 
@@ -240,6 +246,8 @@ void input_fds(const struct input *in, struct pollfd fds[INPUT_FDS])
     fds[0] = (struct pollfd){in->channel, POLLIN, 0};
     for (unsigned i = 0; i < INPUTS; i++)
         fds[i+1] = (struct pollfd){in->devices[i].fd, POLLIN, 0};
+    for (unsigned i = 0; i < REFUSED; i++) /* only its end is of interest, which needs no flag */
+        fds[1+INPUTS+i] = (struct pollfd){i < in->refused ? in->refused_fds[i] : -1, 0, 0};
 }
 
 static unsigned modifiers(const struct input *in)
@@ -337,26 +345,70 @@ static unsigned forget(struct input *in, struct input_device *d, struct input_ev
     return 2;
 }
 
+/* What was read from one device in this input_read. */
+struct queue {
+    struct event batch[INPUT_BATCH];
+    unsigned next, count;
+    int more, gone; /* there can be more to read; the device is no longer there */
+};
+
+/* At most `budget` events are read altogether, so a device that never stops cannot hold this up. */
+static void fill(struct queue *q, int fd, unsigned *budget)
+{
+    unsigned room = *budget < INPUT_BATCH ? *budget : INPUT_BATCH;
+    q->next = q->count = 0;
+    q->more = 0;
+    if (!room)
+        return;
+    ssize_t n = read(fd, q->batch, room * sizeof q->batch[0]);
+    if (n < 0 && (errno == EINTR || errno == EAGAIN))
+        return;
+    if (n <= 0 || (size_t)n % sizeof q->batch[0]) {
+        q->gone = 1;
+        return;
+    }
+    q->count = (unsigned)((size_t)n / sizeof q->batch[0]);
+    q->more = q->count == room;
+    *budget -= q->count;
+}
+
+static int before(const struct event *a, const struct event *b)
+{
+    return a->sec != b->sec ? a->sec < b->sec : a->usec < b->usec;
+}
+
 unsigned input_read(struct input *in, const struct pollfd fds[INPUT_FDS],
                     struct input_event out[INPUT_EVENTS])
 {
-    unsigned count = 0;
-    for (unsigned i = 0; i < INPUTS; i++) {
-        struct input_device *d = &in->devices[i];
-        struct event batch[INPUT_BATCH];
-        if (d->fd < 0 || !fds[i+1].revents)
-            continue;
-        ssize_t n = read(d->fd, batch, sizeof batch);
-        if (n < 0 && (errno == EINTR || errno == EAGAIN))
-            continue;
-        if (n <= 0 || (size_t)n % sizeof batch[0]) {
-            count += forget(in, d, out+count);
-            continue;
+    static struct queue queues[INPUTS];
+    unsigned count = 0, budget = INPUT_READS;
+
+    for (unsigned i = 0; i < INPUTS; i++)
+        queues[i] = (struct queue){.more = in->devices[i].fd >= 0 && fds[i+1].revents};
+    for (;;) {
+        /* A key means what Shift was on every keyboard at that moment. So take the oldest event of
+         * all devices; those of one device stay in their order. */
+        struct queue *oldest = NULL;
+        for (unsigned i = 0; i < INPUTS; i++) {
+            struct queue *q = &queues[i];
+            if (q->next == q->count && q->more)
+                fill(q, in->devices[i].fd, &budget);
+            if (q->next < q->count && (!oldest || before(&q->batch[q->next], &oldest->batch[oldest->next])))
+                oldest = q;
         }
-        for (size_t j = 0; j < (size_t)n / sizeof batch[0]; j++)
-            count += translate(in, d, batch[j], out+count);
-        gfx_wipe(batch, sizeof batch); /* It may have been a password. */
+        if (!oldest)
+            break;
+        count += translate(in, &in->devices[oldest-queues], oldest->batch[oldest->next++], out+count);
     }
+    for (unsigned i = 0; i < INPUTS; i++)
+        if (queues[i].gone)
+            count += forget(in, &in->devices[i], out+count);
+    gfx_wipe(queues, sizeof queues); /* It may have been a password. */
+    for (unsigned i = in->refused; i-- > 0;)
+        if (fds[1+INPUTS+i].fd == in->refused_fds[i] && fds[1+INPUTS+i].revents) {
+            (void)close(in->refused_fds[i]);
+            in->refused_fds[i] = in->refused_fds[--in->refused];
+        }
     if (fds[0].revents)
         while (receive(in))
             continue;
