@@ -54,7 +54,7 @@ def refused(status, message, *args, files=3):
 
 def refusals():
     usage = "usage: slopgfx info\n"
-    for args in ((), ("unknown",), ("info", "x"), ("login",), ("mode", "x"), ("clear",),
+    for args in ((), ("unknown",), ("info", "x"), ("login", "x"), ("mode", "x"), ("clear",),
                  ("clear", "ff0000", "--hold", "3601"), ("text",), ("text", "x", "--hold"),
                  ("image",), ("image", "x", "--scale", "17"), ("view", "x", "--fit"),
                  ("demo", "x"), ("bench", "--fast"), ("desktop", "/bin/slopsh"),
@@ -67,8 +67,8 @@ def refusals():
     for args in (("info",), ("clear", "ff0000"), ("text", "x"), ("text", "--", "--x"), ("demo",)):
         refused(1, "slopgfx: /dev/fb0: ", *args)
     refused(1, "slopgfx: /dev/tty0: ", "mode")
-    for args in (("desktop",), ("desktop", "--kms", "bars"), ("bench",)):
-        refused(1, "slopgfx: desktop requires free active tty1", *args)
+    for args in (("desktop",), ("desktop", "--kms", "bars"), ("bench",), ("login",)):
+        refused(1, "slopgfx: only root can use the screen, keyboard and mouse", *args)
     with tempfile.NamedTemporaryFile() as image:
         image.write(b"no image")
         image.flush()

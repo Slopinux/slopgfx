@@ -13,6 +13,8 @@ struct event {
 enum { LOGIN_DENIED = 3, LOGIN_CANCELLED, LOGIN_FAILED };
 struct input;
 int greeter_login(struct gfx_surface *s, struct input *in, int parent);
+/* Whether this system has no program that checks the password. */
+int login_program_missing(void);
 
 struct identity { uid_t uid; gid_t gid; };
 struct login_check { pid_t pid; int answer, parent; long long deadline; };

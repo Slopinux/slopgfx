@@ -20,6 +20,13 @@ unsigned keypad_key(unsigned code, unsigned *mods)
     return code;
 }
 
+/* F2 alone: elsewhere Ctrl-Alt-F2 only shows another console, and here it must not close all windows. */
+int ends_desktop(unsigned code, unsigned mods)
+{
+    unsigned ctrl = mods & CTRL_MASK, alt = mods & (LEFT_ALT|ALTGR);
+    return (code == 60 && !ctrl && !alt) || (code == 14 && ctrl && alt);
+}
+
 unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes)
 {
     static const char normal[] = "\0\033""1234567890-=\177\tqwertyuiop[]\r\0"

@@ -68,5 +68,7 @@ void *desktop_bench_layers(struct desktop *d);
 int desktop_bench(struct desktop *d, struct peer peers[2], int parent, struct input *in);
 void desktop_grant(struct desktop *d, unsigned target, int invoke);
 int desktop_session(const struct session *session);
+/* End the graphics mode of a console. -1 if that fails. */
+int text_mode(int tty);
 
 #endif

@@ -20,6 +20,11 @@
 /* Far more than one password hash takes on the slowest test machine. */
 #define LOGIN_CHECK_MS 120000
 
+int login_program_missing(void)
+{
+    return access(LOGIN_CHECK, X_OK) != 0;
+}
+
 static void draw(struct gfx_surface *s, const char *name, unsigned active,
                  unsigned length, int denied, unsigned locks)
 {

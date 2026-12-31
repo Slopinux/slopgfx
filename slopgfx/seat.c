@@ -255,7 +255,7 @@ static int interact(struct desktop *d, int parent, struct input *in,
                 if (e.value == 2 && (d->menu || d->asking))
                     continue;
                 if (e.value == 1 && (!d->asking || d->asking == NOTICE) &&
-                    (e.code == 60 || (e.code == 14 && (alt || (mods & ALTGR)) && (mods & CTRL_MASK)))) {
+                    ends_desktop(e.code, e.mods)) {
                     if (!stays(d, peers))
                         return 0;
                     continue;
@@ -536,10 +536,28 @@ static int supervise(int tty, int signals, int *release, const struct session *s
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
+/* While a console is in graphics mode, the kernel does not scroll it: all lines that are written at the bottom
+ * end up in the last row, and the shell's prompt would come on top of them. */
+int text_mode(int tty)
+{
+    int result = ioctl_int(tty, KDSETMODE, KD_TEXT);
+    (void)write(tty, "\033[K", 3); /* only the display, and it must not wait for a stopped console */
+    return result;
+}
+
 int desktop_session(const struct session *session)
 {
     sigset_t mask;
-    int tty = open("/dev/tty1", O_RDWR | O_CLOEXEC | O_NOCTTY);
+    if (getuid() || geteuid()) {
+        (void)fputs("slopgfx: only root can use the screen, keyboard and mouse; log in as root\n", stderr);
+        return 1;
+    }
+    /* Before the prompt, so that nobody types a password for nothing. */
+    if (session->login && login_program_missing()) {
+        (void)fputs("slopgfx: login failed: the program /bin/login-verify is missing\n", stderr);
+        return 1;
+    }
+    int tty = open("/dev/tty1", O_RDWR | O_CLOEXEC | O_NOCTTY | O_NONBLOCK);
     struct vt_mode saved, managed = {1, 0, SIGUSR1, SIGUSR2, 0};
     struct vt_state state;
     int mode, release = 0, result = 1;
@@ -559,7 +577,7 @@ int desktop_session(const struct session *session)
     if (!ioctl(tty, VT_GETSTATE, &state) && state.active == 1 &&
         !ioctl_int(tty, KDSETMODE, KD_GRAPHICS))
         result = supervise(tty, signals, &release, session);
-    if (ioctl_int(tty, KDSETMODE, KD_TEXT))
+    if (text_mode(tty))
         result = 1;
     if (release && ioctl_int(tty, VT_RELDISP, 1))
         result = 1;
@@ -569,7 +587,7 @@ int desktop_session(const struct session *session)
         return 0;
     if (session->login && (result == LOGIN_DENIED || result == LOGIN_FAILED)) {
         (void)fputs(result == LOGIN_DENIED ? "slopgfx: Login incorrect\n" :
-                    "slopgfx: login failed\n", stderr);
+                    "slopgfx: login failed: an error, and not a wrong password\n", stderr);
         return 1;
     }
     if (result != 1)

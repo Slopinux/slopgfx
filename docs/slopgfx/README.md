@@ -104,7 +104,7 @@ exit 2 before taking the VT. Use F2 between sessions.
 Click **Apps** at the top or press **F1**. Choose **Counter**, **Palette**,
 **Color Bars**, **slopsh**, **Text Fields**, **SlopFiles** or **SlopPad** with the mouse or Up/Down and Enter. Esc or an
 outside click dismisses the menu. **Exit desktop**, F2 and Ctrl-Alt-Backspace end the
-session and go back to the text console from which it was started. If SlopPad has text that is
+session and go back to the text console from which it was started. Ctrl-Alt-F2 does nothing. If SlopPad has text that is
 not saved, the desktop asks first: Tab chooses, Enter does it, Esc goes back. Esc
 does not end the desktop. It goes to the window in front, like every other key. Closing the last client leaves Apps available.
 
@@ -583,8 +583,10 @@ instead of overflowing; drawing clips every glyph pixel through `gfx_fill_rect`.
 ### The password check
 
 slopgfx never reads `/etc/shadow` and does not decide who may log in. As root it starts
-`/bin/login-verify`, a program of the package `slopuser`, and uses its answer (D-239).
-[slopuser's reference](https://github.com/Slopinux/slopinux/blob/main/docs/slopuser/README.md#login-verify) defines this interface. What slopgfx
+`/bin/login-verify`, a program of the package `slopuser`, and uses its answer (D-239). It looks nowhere else. On an
+installed system `/bin/login-verify` is a link to the program in the packages of the system. Without it `slopgfx login`
+says so and shows no prompt.
+[slopuser's reference](https://github.com/Slopinux/slopuser/blob/main/docs/slopuser/README.md#login-verify) defines this interface. What slopgfx
 (`login.c`) relies on:
 
 - **Start:** exactly this path, no arguments, an empty environment. Descriptor 0 is the
@@ -596,13 +598,13 @@ slopgfx never reads `/etc/shadow` and does not decide who may log in. As root it
 - **Exit status:** 0 with an accepted login, 1 with a refusal, after the program's own delay.
 - **Time:** 120 seconds for all of it.
 
-Anything else ends in "login failed": a missing program, another status, a byte too few or too
+Anything else ends in "login failed: an error, and not a wrong password": another status, a byte too few or too
 many. `tests/slopgfx/login.py` checks this with stand-in programs, and `make run-test-gfx` in
 `Slopinux/slopinux` with the real one.
 
 Do not change this side alone: an older or newer `login-verify` would then refuse every
-login. The interface belongs to `Slopinux/slopinux`, and
-[its rules for a change](https://github.com/Slopinux/slopinux/blob/main/docs/slopuser/README.md#changing-the-interface) apply here too.
+login. The interface belongs to `Slopinux/slopuser`, and
+[its rules for a change](https://github.com/Slopinux/slopuser/blob/main/docs/slopuser/README.md#changing-the-interface) apply here too.
 
 ## Tests
 

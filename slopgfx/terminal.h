@@ -28,6 +28,8 @@ enum { LEFT_SHIFT = 1, RIGHT_SHIFT = 2, LEFT_CTRL = 4, RIGHT_CTRL = 8, ALTGR = 1
        SHIFT_MASK = LEFT_SHIFT | RIGHT_SHIFT, CTRL_MASK = LEFT_CTRL | RIGHT_CTRL };
 /* Turn a key of the number pad into the key with the same meaning. 0: it has none. */
 unsigned keypad_key(unsigned code, unsigned *mods);
+/* Whether this key, F2 or Ctrl-Alt-Backspace, ends the desktop. */
+int ends_desktop(unsigned code, unsigned mods);
 unsigned term_key(unsigned code, unsigned mods, uint32_t *bytes);
 int terminal_frame(struct gfx_surface *s, struct message m, unsigned *state);
 int terminal_next(void);
