@@ -1,5 +1,5 @@
 /* One attempt per process. Passwords never enter the renderer, client IPC,
- * clipboard or SlopUI. login_program() decides (login.c); only numeric IDs return. */
+ * clipboard or SlopUI. LOGIN_CHECK decides (login.c); only numeric IDs return. */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -15,19 +15,14 @@
 #include "font.h"
 #include "terminal.h"
 
+#define LOGIN_CHECK "/bin/login-verify"
 #define PASSWORD_MAX 128
 /* Far more than one password hash takes on the slowest test machine. */
 #define LOGIN_CHECK_MS 120000
 
-/* An installed system has the program only in the profile of its packages. */
-const char *login_program(void)
+int login_program_missing(void)
 {
-    static const char *const paths[] = {
-        "/bin/login-verify", "/var/lib/spam/profiles/default/current/tree/bin/login-verify"};
-    for (unsigned i = 0; i < sizeof paths / sizeof *paths; i++)
-        if (!access(paths[i], X_OK))
-            return paths[i];
-    return NULL;
+    return access(LOGIN_CHECK, X_OK) != 0;
 }
 
 static void draw(struct gfx_surface *s, const char *name, unsigned active,
@@ -79,9 +74,8 @@ static int typed(struct gfx_surface *s, struct entry *p, struct input_event e,
         if (p->active && p->name[0]) {
             struct login_check c;
             struct identity id;
-            const char *program = login_program();
-            if (!program || login_check(&c, program, LOGIN_CHECK_MS, parent, p->name,
-                                        p->password, sizeof p->password, &id))
+            if (login_check(&c, LOGIN_CHECK, LOGIN_CHECK_MS, parent, p->name,
+                            p->password, sizeof p->password, &id))
                 return LOGIN_FAILED;
             int denied = !id.uid && !id.gid;
             if (denied)

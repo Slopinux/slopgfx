@@ -553,8 +553,8 @@ int desktop_session(const struct session *session)
         return 1;
     }
     /* Before the prompt, so that nobody types a password for nothing. */
-    if (session->login && !login_program()) {
-        (void)fputs("slopgfx: login failed: the program login-verify is missing\n", stderr);
+    if (session->login && login_program_missing()) {
+        (void)fputs("slopgfx: login failed: the program /bin/login-verify is missing\n", stderr);
         return 1;
     }
     int tty = open("/dev/tty1", O_RDWR | O_CLOEXEC | O_NOCTTY | O_NONBLOCK);

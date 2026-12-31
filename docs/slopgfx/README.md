@@ -583,13 +583,13 @@ instead of overflowing; drawing clips every glyph pixel through `gfx_fill_rect`.
 ### The password check
 
 slopgfx never reads `/etc/shadow` and does not decide who may log in. As root it starts
-`login-verify`, a program of the package `slopuser`, and uses its answer (D-239). It is `/bin/login-verify` or, on an
-installed system, the one in the profile `default` of the system's packages. Without it `slopgfx login` says so and
-shows no prompt.
-[slopuser's reference](https://github.com/Slopinux/slopinux/blob/main/docs/slopuser/README.md#login-verify) defines this interface. What slopgfx
+`/bin/login-verify`, a program of the package `slopuser`, and uses its answer (D-239). It looks nowhere else. On an
+installed system `/bin/login-verify` is a link to the program in the packages of the system. Without it `slopgfx login`
+says so and shows no prompt.
+[slopuser's reference](https://github.com/Slopinux/slopuser/blob/main/docs/slopuser/README.md#login-verify) defines this interface. What slopgfx
 (`login.c`) relies on:
 
-- **Start:** no arguments, an empty environment. Descriptor 0 is the
+- **Start:** exactly this path, no arguments, an empty environment. Descriptor 0 is the
   request, 1 the answer, 2 slopgfx's own; all others are closed.
 - **Request:** the name, a zero byte, the password, a zero byte, end of file. The greeter
   accepts at most 27 and 128 bytes.
@@ -603,8 +603,8 @@ many. `tests/slopgfx/login.py` checks this with stand-in programs, and `make run
 `Slopinux/slopinux` with the real one.
 
 Do not change this side alone: an older or newer `login-verify` would then refuse every
-login. The interface belongs to `Slopinux/slopinux`, and
-[its rules for a change](https://github.com/Slopinux/slopinux/blob/main/docs/slopuser/README.md#changing-the-interface) apply here too.
+login. The interface belongs to `Slopinux/slopuser`, and
+[its rules for a change](https://github.com/Slopinux/slopuser/blob/main/docs/slopuser/README.md#changing-the-interface) apply here too.
 
 ## Tests
 
